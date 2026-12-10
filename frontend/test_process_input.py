@@ -1,5 +1,6 @@
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -83,7 +84,27 @@ class ExpandedFrontendTest(unittest.TestCase):
         res = subprocess.run(["java", f"@{run_args}"], capture_output=True, text=True, check=False)
         if res.returncode != 0:
             self.fail(f"Java Main failed ({res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
-        return Path(str(out_prefix) + ".cfg").read_text(encoding="utf-8")
+        cfg_path = Path(str(out_prefix) + ".cfg")
+        cfg_text = cfg_path.read_text(encoding="utf-8")
+        self._verify_jaamsim_cfg(cfg_path, cfg_text)
+        return cfg_text
+
+    def _verify_jaamsim_cfg(self, cfg_path, cfg_text):
+        for marker in ("Simulation PrintReport { TRUE }", "Simulation ShowLabels { TRUE }", "Define EntityLabel {"):
+            self.assertIn(marker, cfg_text)
+        js_exe = Path(os.environ.get("JAAMSIM_EXE", r"C:\Users\antoi\Desktop\JaamSim2025-10.exe"))
+        if not js_exe.is_file():
+            return
+        probe = self.root / f"{cfg_path.stem}_probe.cfg"
+        txt = cfg_text if "PrintReport" in cfg_text else cfg_text + "\nSimulation PrintReport { TRUE }\n"
+        probe.write_text(txt, encoding="utf-8")
+        res = subprocess.run([str(js_exe), "-h", str(probe.resolve())], capture_output=True, text=True, timeout=20, check=False)
+        log_file = probe.with_suffix(".log")
+        rep_file = probe.with_suffix(".rep")
+        log_txt = log_file.read_text(encoding="utf-8", errors="replace").strip() if log_file.exists() else ""
+        rep_txt = rep_file.read_text(encoding="utf-8", errors="replace") if rep_file.exists() else ""
+        if res.returncode != 0 or log_txt or "PresentSimulationTime" not in rep_txt:
+            self.fail(f"JaamSim execution failed for {cfg_path.name} (rc={res.returncode}, rep={rep_file.exists()}):\n{log_txt}")
 
     def test_all_distributions_and_units(self):
         dists = [

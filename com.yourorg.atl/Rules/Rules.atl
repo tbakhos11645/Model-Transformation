@@ -35,6 +35,15 @@ helper def: rootSignals(d : OclAny) : Sequence(OclAny) =
   d.rootElements->select(e | e.oclIsKindOf(BPMN!Signal))->asSequence();
 helper def: collaborations(d : OclAny) : Sequence(OclAny) =
   d.rootElements->select(e | e.oclIsKindOf(BPMN!Collaboration))->asSequence();
+helper def: poolParticipant(p : OclAny) : OclAny =
+  let hits : Sequence(OclAny) = thisModule.collaborations(thisModule.owningDefinitions(p))
+    ->collect(c | c.participants)->flatten()
+    ->select(pt | pt.processRef = p)->asSequence() in
+  if hits->isEmpty() then OclUndefined else hits->first() endif;
+helper def: poolDisplayName(p : OclAny) : String =
+  let part : OclAny = thisModule.poolParticipant(p) in
+  if part.oclIsUndefined() then thisModule.safeStr(p.name, thisModule.safeId(p))
+  else thisModule.safeStr(part.name, thisModule.safeStr(p.name, thisModule.safeId(part))) endif;
 helper def: allMessageFlows(d : OclAny) : Sequence(OclAny) =
   thisModule.collaborations(d)->collect(c | c.messageFlows)->flatten()->asSequence();
 helper def: allLanes(p : OclAny) : Sequence(OclAny) =
@@ -295,7 +304,10 @@ rule Definitions2SimulationModel {
     groups <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!Group)))->flatten()
       ->collect(g | thisModule.resolveTemp(g, 'grp'))
       ->union(d.processes()->collect(p | thisModule.allLanes(p))->flatten()
-        ->collect(l | thisModule.resolveTemp(l, 'grp')))->asSequence(),
+        ->collect(l | thisModule.resolveTemp(l, 'grp')))
+      ->union(if d.processes()->size() > 1
+        then d.processes()->collect(p | thisModule.Process2PoolGroup(p))->asSequence()
+        else Sequence{} endif)->asSequence(),
     annotations <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!TextAnnotation)))->flatten()
       ->collect(ta | thisModule.resolveTemp(ta, 'txt'))->asSequence(),
     expressionStats <- d.processes()->collect(p | p.metrics->select(m | m.kind = 'EXPRESSION_STATISTICS'))->flatten()
@@ -448,7 +460,17 @@ rule Lane2Group {
   from l : BPMN!Lane (not l.flowNodeRefs->isEmpty())
   to grp : Jaamsim!Group (
     name <- thisModule.safeStr(l.name, 'Lane_' + thisModule.safeId(l)),
+    groupDescription <- 'LANE:' + thisModule.safeStr(l.name, thisModule.safeId(l)),
     members <- l.flowNodeRefs->collect(fe | thisModule.groupMemberComponent(fe))->asSequence()
+  )
+}
+unique lazy rule Process2PoolGroup {
+  from p : BPMN!Process
+  to grp : Jaamsim!Group (
+    name <- 'Pool_' + thisModule.poolDisplayName(p),
+    groupDescription <- 'POOL:' + thisModule.poolDisplayName(p),
+    members <- thisModule.containerComponents(p)
+      ->union(thisModule.subProcesses(p)->collect(sp | thisModule.resolveTemp(sp, 'sub')))->asSequence()
   )
 }
 rule SubEndEvent2SubModelEnd {

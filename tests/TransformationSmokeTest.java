@@ -115,6 +115,9 @@ public class TransformationSmokeTest {
         Path work = Files.createTempDirectory(root.resolve(".build"), "slice1-");
         // 1. BPMN timer IntermediateCatchEvent + interrupting timer BoundaryEvent + Queue attributes
         Fixture ev = new Fixture("slice1-events");
+        EObject urgencyProp = create(ev.p, "Property");
+        set(urgencyProp, "id", "Prop_Urgency"); set(urgencyProp, "name", "Urgency"); set(urgencyProp, "InitialValue", "1");
+        list(ev.process, "properties").add(urgencyProp);
         EObject start = ev.node("StartEvent", "Start");
         EObject delay = ev.node("IntermediateCatchEvent", "Delay");
         EObject delayTimer = create(ev.p, "TimerEventDefinition");
@@ -146,6 +149,26 @@ public class TransformationSmokeTest {
         check(evCfg.contains("Queue_Work MaxValidLength { 12 }"), "Queue MaxValidLength exported");
         check(evCfg.contains("Queue_Work RenegeTime { 10.0 s }") && evCfg.contains("Queue_Work RenegeDestination { Conveyor_fRenege }"), "BoundaryEvent maps to Queue reneging");
         check(evCfg.contains("Conveyor_fRenege NextComponent { EndRenege }"), "Renege conveyor reaches alternate end");
+        check(evCfg.contains("Simulation PrintReport { TRUE }") && evCfg.contains("Simulation ShowLabels { TRUE }")
+            && evCfg.contains("Define EntityLabel {") && evCfg.contains("KpiHud_Header"), "GUI window, labels, PrintReport, and KPI HUD emitted");
+
+        // Compact reneging behavioral fixture (Work takes 8s, arrivals every 1s, timeout reneges after 3s)
+        Fixture ren = new Fixture("slice1-renege");
+        EObject rStart = ren.node("StartEvent", "Start");
+        set(rStart, "InterArrivalTime", 1.0); set(rStart, "MaxNumber", 5);
+        EObject rWork = ren.node("Task", "Work");
+        set(rWork, "Time", 8.0);
+        EObject rBnd = ren.node("BoundaryEvent", "Timeout");
+        set(rBnd, "attachedToRef", rWork); set(rBnd, "cancelActivity", true);
+        EObject rBndT = create(ren.p, "TimerEventDefinition");
+        set(rBndT, "timeDuration", ren.expression("PT3S"));
+        list(rBnd, "eventDefinitions").add(rBndT);
+        EObject rOk = ren.node("EndEvent", "EndOk");
+        EObject rRen = ren.node("EndEvent", "EndRenege");
+        ren.flow(rStart, rWork, "rf1"); ren.flow(rWork, rOk, "rf2"); ren.flow(rBnd, rRen, "rfRen");
+        String renCfg = ren.run("slice1-renege");
+        cfgReferences(renCfg);
+        check(renCfg.contains("Queue_Work RenegeTime { 3.0 s }") && renCfg.contains("Queue_Work RenegeDestination { Conveyor_rfRen }"), "Renege fixture emits 3s renege trigger");
 
         // Reject non-interrupting boundary event and multiple boundary events per task
         set(boundary, "cancelActivity", false);
@@ -172,10 +195,10 @@ public class TransformationSmokeTest {
             new String[]{"<BetaDistribution shape='2' scale='5' timeUnit='s'/>", "Define BetaDistribution { ServiceDist_Work }", "ServiceDist_Work AlphaParam { 2.0 }", "ServiceDist_Work BetaParam { 5.0 }", "ServiceDist_Work Scale { 1.0 s }"},
             new String[]{"<WeibullDistribution shape='1.5' scale='4' timeUnit='s'/>", "Define WeibullDistribution { ServiceDist_Work }", "ServiceDist_Work Shape { 1.5 }", "ServiceDist_Work Scale { 4.0 s }"},
             new String[]{"<LogNormalDistribution mean='1.0' standardDeviation='0.5' timeUnit='s'/>", "Define LogNormalDistribution { ServiceDist_Work }", "ServiceDist_Work Scale { 1.0 s }", "ServiceDist_Work NormalMean { 1.0 }", "ServiceDist_Work NormalStandardDeviation { 0.5 }"},
-            new String[]{"<PoissonDistribution mean='2.0' timeUnit='s'/>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work UnitType { TimeUnit }", "ServiceDist_Work ValueList { 0.0 s 1.0 s"},
-            new String[]{"<BinomialDistribution probability='0.5' trials='2' timeUnit='s'/>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 0.0 s 1.0 s 2.0 s }", "ServiceDist_Work ProbabilityList { 0.25 0.5 0.25 }"},
-            new String[]{"<UserDistribution discrete='true' timeUnit='s'><UserDistributionDataPoint probability='0.3'><NumericParameter value='2'/></UserDistributionDataPoint><UserDistributionDataPoint probability='0.7'><NumericParameter value='5'/></UserDistributionDataPoint></UserDistribution>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 2.0 s 5.0 s }", "ServiceDist_Work ProbabilityList { 0.3 0.7 }"},
-            new String[]{"<UserDistribution discrete='false' timeUnit='s'><UserDistributionDataPoint probability='0.0'><FloatingParameter value='1.0'/></UserDistributionDataPoint><UserDistributionDataPoint probability='1.0'><FloatingParameter value='4.0'/></UserDistributionDataPoint></UserDistribution>", "Define ContinuousDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 1.0 s 4.0 s }", "ServiceDist_Work CumulativeProbabilityList { 0.0 1.0 }"}
+            new String[]{"<PoissonDistribution mean='2.0' timeUnit='s'/>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work UnitType { TimeUnit }", "ServiceDist_Work ValueList { 0.0 1.0"},
+            new String[]{"<BinomialDistribution probability='0.5' trials='2' timeUnit='s'/>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 0.0 1.0 2.0 s }", "ServiceDist_Work ProbabilityList { 0.25 0.5 0.25 }"},
+            new String[]{"<UserDistribution discrete='true' timeUnit='s'><UserDistributionDataPoint probability='0.3'><NumericParameter value='2'/></UserDistributionDataPoint><UserDistributionDataPoint probability='0.7'><NumericParameter value='5'/></UserDistributionDataPoint></UserDistribution>", "Define DiscreteDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 2.0 5.0 s }", "ServiceDist_Work ProbabilityList { 0.3 0.7 }"},
+            new String[]{"<UserDistribution discrete='false' timeUnit='s'><UserDistributionDataPoint probability='0.0'><FloatingParameter value='1.0'/></UserDistributionDataPoint><UserDistributionDataPoint probability='1.0'><FloatingParameter value='4.0'/></UserDistributionDataPoint></UserDistribution>", "Define ContinuousDistribution { ServiceDist_Work }", "ServiceDist_Work ValueList { 1.0 4.0 s }", "ServiceDist_Work CumulativeProbabilityList { 0.0 1.0 }"}
         );
         for (int i = 0; i < distCases.size(); i++) {
             String[] tc = distCases.get(i);
@@ -554,8 +577,8 @@ public class TransformationSmokeTest {
         check(seizeCfg.contains("Tech Capacity { 3 }") && seizeCfg.contains("Tool Capacity { 2 }"), "Resource capacities exported");
         check(seizeCfg.contains("Define Seize { Seize_Assemble }") && seizeCfg.contains("Define Release { Release_Assemble }"), "Seize/Release emitted");
         check(seizeCfg.contains("Seize_Assemble WaitQueue { Queue_Assemble }") && seizeCfg.contains("Seize_Assemble ResourceList { Tech  Tool }")
-            && seizeCfg.contains("Seize_Assemble NumberOfUnits { 2 1 }") && seizeCfg.contains("Seize_Assemble NextComponent { Assemble }"), "Seize wiring");
-        check(seizeCfg.contains("Assemble Duration { 5.0 s }") && seizeCfg.contains("Assemble NextComponent { Release_Assemble }"), "EntityDelay inside Seize/Release");
+            && seizeCfg.contains("Seize_Assemble NumberOfUnits { 2 1 }") && seizeCfg.contains("Seize_Assemble NextComponent { Assemble_2 }"), "Seize wiring");
+        check(seizeCfg.contains("Assemble_2 Duration { 5.0 s }") && seizeCfg.contains("Assemble_2 NextComponent { Release_Assemble }"), "EntityDelay inside Seize/Release");
         check(seizeCfg.contains("Release_Assemble ResourceList { Tech  Tool }") && seizeCfg.contains("Release_Assemble NumberOfUnits { 2 1 }")
             && seizeCfg.contains("Release_Assemble NextComponent { Conveyor_f2 }"), "Release wiring");
         // Round-trip XMI -> CFG check
@@ -789,8 +812,10 @@ public class TransformationSmokeTest {
         cfgReferences(spCfg);
         check(spCfg.contains("Define SubModel { Cell }") && spCfg.contains("Define SubModelStart { Cell.InnerStart }") && spCfg.contains("Define SubModelEnd { Cell.InnerEnd }"), "SubModel and dot-scoped boundary components");
         check(spCfg.contains("Define Server { Cell.InnerWork }") && spCfg.contains("Cell.InnerWork ServiceTime { ServiceDist_InnerWork }"), "BPSim distribution inside SubModel");
+        check(spCfg.contains("ServiceDist_InnerWork Position { 0.0 10.0 0.0 m }"), "Distribution placed cleanly in dist row");
         check(spCfg.contains("Cell.InnerStart NextComponent { Cell.Conveyor_inF1 }") && spCfg.contains("Cell.Conveyor_inF2 NextComponent { Cell.InnerEnd }")
             && spCfg.contains("Cell NextComponent { Conveyor_topF2 }"), "SubModel entry/exit wiring");
+        check(spCfg.contains("Cell.InnerStart Position { 6.0 -6.0 0.0 m }") && spCfg.contains("Cell.InnerEnd Position { 21.0 -6.0 0.0 m }"), "SubModel children isolated below main flow");
         Path rtSp = work.resolve("rt-submodel.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(spPrefix + ".jaamsim.xmi")), true), Main.uri(rtSp));
         check(Files.readString(rtSp).equals(spCfg), "SubModel round-trip CFG equality");
@@ -900,7 +925,7 @@ public class TransformationSmokeTest {
             && dfCfg.contains("Stats_Inspect UnitType { TimeUnit }")
             && dfCfg.contains("Stats_Inspect SampleValue { 'this.obj.TotalTime' }"), "Statistics from ResultRequest");
         check(dfCfg.contains("Define ExpressionStatistics { QueueStats_Inspect }")
-            && dfCfg.contains("QueueStats_Inspect SampleValue { '[Queue_Inspect].QueueLength' }")
+            && dfCfg.contains("QueueStats_Inspect DataSource { '[Queue_Inspect].QueueLength' }")
             && dfCfg.contains("QueueStats_Inspect Position { 3.0 7.0 0.0 m }"), "ExpressionStatistics from QueueLength ResultRequest");
         check(dfCfg.contains("Define ExpressionLogger { ScenarioTrace }")
             && dfCfg.contains("ScenarioTrace ValueTraceList { { '[Queue_Inspect].QueueLength' } }"), "ExpressionLogger from traceOutput");
@@ -976,7 +1001,7 @@ public class TransformationSmokeTest {
 
         String afCfg = af.run("slice4-artifacts");
         cfgReferences(afCfg);
-        check(afCfg.contains("Entity1 CustomOutputList { { ScaledTime  { 'this.TotalTime * 2' }  TimeUnit } }"), "CustomOutputList emitted on SimEntity");
+        check(afCfg.contains("Entity1 CustomOutputList { { ScaledTime  'this.TotalTime * 2'  TimeUnit } }"), "CustomOutputList emitted on SimEntity");
         check(afCfg.contains("WorkStats NextComponent { EntityTrace }") && afCfg.contains("EntityTrace DataSource { { 'this.obj.Name' } { 'this.SimTime/1[s]' } }"), "Statistics -> EntityLogger chain");
         check(afCfg.contains("KPI_Log Interval { 10.0 s }") && afCfg.contains("KPI_Log IncludeInitialization { TRUE }")
             && afCfg.contains("KPI_Log ValueTraceList { { '[Queue_Work].QueueLength' } { '[Work].Utilisation' } }"), "ExpressionLogger with interval and multiple traces");
@@ -1126,6 +1151,10 @@ public class TransformationSmokeTest {
         check(laneCfg.contains("Define Group { Sales  Warehouse }"), "Lanes exported as Groups");
         check(laneCfg.contains("Sales List { Start  Quote }") && laneCfg.contains("Warehouse List { PackGoods  End }"), "Lane members list exported");
         check(laneCfg.contains("Define Seize { Seize_Quote }") && laneCfg.contains("Seize_Quote ResourceList { SalesStaff }"), "Resource-backed lane task uses Seize");
+        check(laneCfg.contains("Start Position { 0.0 0.0 0.0 m }") && laneCfg.contains("Quote Position { 12.0 0.0 0.0 m }")
+            && laneCfg.contains("PackGoods Position { 24.0 -6.0 0.0 m }") && laneCfg.contains("End Position { 30.0 -6.0 0.0 m }"), "Lanes mapped to separate horizontal Y bands");
+        check(laneCfg.contains("Define ShapeModel { SwimlaneModel_Even  SwimlaneModel_Odd }")
+            && laneCfg.contains("SwimlaneTitle_1 Format { 'Sales' }") && laneCfg.contains("SwimlaneTitle_2 Format { 'Warehouse' }"), "Swimlane visual backdrops and headers emitted");
 
         // 2. Multi-pool fire-and-forget + message EndEvent handoff with BPSim TransferTime distribution on MessageFlow
         Fixture mfFix = new Fixture("slice5-msg-fire");
@@ -1224,6 +1253,11 @@ public class TransformationSmokeTest {
         check(rrCfg.contains("Conveyor_bf2 NextComponent { RecvQueue_ReceiveShipment }")
             && rrCfg.contains("MsgFlow_ShipRep NextComponent { MsgQueue_ReceiveShipment }"), "Incoming SequenceFlow & MessageFlow meet at ReceiveTask Combine queues");
         check(rrCfg.contains("Define Duplicate { SendDup_PlaceOrder  NotifyBuyer }") && rrCfg.contains("NotifyBuyer TargetComponentList { MsgFlow_ShipRep }"), "Message IntermediateThrowEvent Duplicate");
+        check(rrCfg.contains("Define Group { Pool_P_Buyer  Pool_P_Vendor }"), "Multi-pool Pool groups emitted");
+        check(rrCfg.contains("BuyerStart Position { 0.0 0.0 0.0 m }") && rrCfg.contains("VendorStart Position { 15.0 -6.0 0.0 m }")
+            && rrCfg.contains("VendorEnd Position { 36.0 -6.0 0.0 m }") && rrCfg.contains("MsgQueue_ReceiveShipment Position { 21.0 -1.8 0.0 m }"), "Pools separated horizontally and vertically without MsgQueue overlap");
+        check(rrCfg.contains("MsgFlow_OrderReq LineColour { SteelBlue }")
+            && rrCfg.contains("Conveyor_vf3 Points { { 30.0 -6.0 0.0 m } { 33.0 -6.0 0.0 m } { 36.0 -6.0 0.0 m } }"), "MessageFlow styling and flat Vendor conveyor Y band");
         Path rtRr = work.resolve("rt-req-reply.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/slice5-req-reply.jaamsim.xmi")), true), Main.uri(rtRr));
         check(Files.readString(rtRr).equals(rrCfg), "Request-reply multi-pool round-trip CFG equality");
