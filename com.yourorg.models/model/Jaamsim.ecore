@@ -63,6 +63,13 @@
     <eStructuralFeatures xsi:type="ecore:EReference" name="components" upperBound="-1" containment="true" eType="#//Component"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="distributions" upperBound="-1" containment="true" eType="#//Distribution"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="resources" upperBound="-1" containment="true" eType="#//Resource"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resourcePools" upperBound="-1" containment="true" eType="#//ResourcePool"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="downtimes" upperBound="-1" containment="true" eType="#//DowntimeEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="thresholds" upperBound="-1" containment="true" eType="#//Threshold"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="groups" upperBound="-1" containment="true" eType="#//Group"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="annotations" upperBound="-1" containment="true" eType="#//Text"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="loggers" upperBound="-1" containment="true" eType="#//ExpressionLogger"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="expressionStats" upperBound="-1" containment="true" eType="#//ExpressionStatistics"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="views" upperBound="-1" containment="true" eType="#//View"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="subModels" upperBound="-1" containment="true" eType="#//SubModel"/>
   </eClassifiers>
@@ -122,6 +129,8 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="entitiesPerArrival" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="maxNumber" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="prototype" upperBound="1" eType="#//SimEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="firstArrivalDistribution" upperBound="1" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="interArrivalDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Queue" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="capacity" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
@@ -132,20 +141,25 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="renegeCondition" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="maxValidLength" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="renegeDestination" upperBound="1" eType="#//ProcessComponent"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="renegeTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntityConveyor" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="travelTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="travelTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Server" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="serviceTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="immediateMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="forcedMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntitySink" eSuperTypes="#//ProcessComponent">
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Branch" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="choice" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="nextComponentList" upperBound="-1" eType="#//ProcessComponent"/>
-    <eStructuralFeatures xsi:type="ecore:EReference" name="choiceDistribution" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="choiceDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="BranchCondition">
     <eStructuralFeatures xsi:type="ecore:EReference" name="condition" upperBound="1" containment="true" eType="#//Expression"/>
@@ -158,18 +172,27 @@
   <eClassifiers xsi:type="ecore:EClass" name="ResourceUnit" eSuperTypes="#//DisplayEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="available" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="assignedTo" upperBound="1" eType="#//SimEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resourcePool" upperBound="1" eType="#//ResourcePool"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="immediateMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="forcedMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="ResourcePool" eSuperTypes="#//DisplayEntity">
-    <eStructuralFeatures xsi:type="ecore:EReference" name="resources" upperBound="-1" eType="#//ResourceUnit"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resources" upperBound="-1" containment="true" eType="#//ResourceUnit"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Seize" eSuperTypes="#//ProcessComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberOfUnits" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="requiredUnits" upperBound="-1" eType="#//ResourceUnit"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resourceList" upperBound="-1" eType="#//DisplayEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Release" eSuperTypes="#//ProcessComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberOfUnits" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="releasedUnits" upperBound="-1" eType="#//ResourceUnit"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resourceList" upperBound="-1" eType="#//DisplayEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Distribution" eSuperTypes="#//Entity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="kind" eType="#//DistributionKind"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="unit" eType="#//UnitType"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="parameters" upperBound="-1" containment="true" eType="#//DistributionParameter"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="DistributionParameter">
@@ -185,7 +208,7 @@
     <eStructuralFeatures xsi:type="ecore:EReference" name="cameraPosition" upperBound="1" containment="true" eType="#//Point3D"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="cameraTarget" upperBound="1" containment="true" eType="#//Point3D"/>
   </eClassifiers>
-  <eClassifiers xsi:type="ecore:EClass" name="SubModel" eSuperTypes="#//DisplayEntity">
+  <eClassifiers xsi:type="ecore:EClass" name="SubModel" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EReference" name="components" upperBound="-1" containment="true" eType="#//ProcessComponent"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="SubModelStart" eSuperTypes="#//ProcessComponent">
@@ -280,37 +303,66 @@
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntityDelay" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="duration" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="durationDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntityProcessor" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="duration" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberEntities" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="capacity" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberOfUnits" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="resourceList" upperBound="-1" eType="#//DisplayEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="immediateMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="forcedMaintenanceList" upperBound="-1" eType="#//DowntimeEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Assign" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="attribute" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="assignments" upperBound="-1" containment="true" eType="#//Expression"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Duplicate" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="number" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="targetComponentList" upperBound="-1" eType="#//ProcessComponent"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Combine" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToCombine" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="duration" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="retainAll" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueueList" upperBound="-1" eType="#//Queue"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Assemble" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToAssemble" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="duration" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueueList" upperBound="-1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="prototype" upperBound="1" eType="#//SimEntity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Pack" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToPack" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="serviceTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="prototypeContainer" upperBound="1" eType="#//EntityContainer"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Unpack" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToUnpack" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="serviceTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="AddTo" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToAdd" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="serviceTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="containerQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="RemoveFrom" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="numberToRemove" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="serviceTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="nextForContainers" upperBound="1" eType="#//ProcessComponent"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="serviceTimeDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntityContainer" eSuperTypes="#//SimEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="capacity" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
@@ -319,9 +371,13 @@
   <eClassifiers xsi:type="ecore:EClass" name="EntityGate" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="open" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="condition" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="waitQueue" upperBound="1" eType="#//Queue"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="operatingThresholdList" upperBound="-1" eType="#//Threshold"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntitySignal" eSuperTypes="#//ProcessComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="newState" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="signalRef" upperBound="1" eType="#//EntitySignal"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="targetSignalThreshold" upperBound="1" eType="#//SignalThreshold"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="SetGraphics" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="graphics" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
@@ -330,10 +386,14 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="fileName" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="format" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="interval" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="includeInitialization" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="dataSources" upperBound="-1" containment="true" eType="#//Expression"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Statistics" eSuperTypes="#//ProcessComponent">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="attribute" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="statistic" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="unitType" eType="#//UnitType"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="sampleValue" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="SimShape" eSuperTypes="#//SimEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="shapeType" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
@@ -346,6 +406,7 @@
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Group" eSuperTypes="#//Entity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="groupDescription" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="members" upperBound="-1" eType="#//Entity"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="ScriptEntity" eSuperTypes="#//Entity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="time" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
@@ -374,11 +435,14 @@
   <eClassifiers xsi:type="ecore:EClass" name="ExpressionStatistics" eSuperTypes="#//DisplayEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="expression" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="statistic" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="unitType" eType="#//UnitType"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="ExpressionLogger" eSuperTypes="#//DisplayEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="expressions" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="fileName" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="interval" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="includeInitialization" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="valueTraces" upperBound="-1" containment="true" eType="#//Expression"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntitlementSelector" eSuperTypes="#//DisplayEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="proportions" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
@@ -398,6 +462,9 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="duration" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="concurrent" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="maintenance" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="firstDowntimeDistribution" upperBound="1" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="intervalDistribution" upperBound="1" eType="#//Distribution"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="durationDistribution" upperBound="1" eType="#//Distribution"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EntitySystem" eSuperTypes="#//DisplayEntity">
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="state" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
@@ -433,6 +500,7 @@
     <eStructuralFeatures xsi:type="ecore:EReference" name="timeSeriesRef" upperBound="1" eType="#//TimeSeries"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="SignalThreshold" eSuperTypes="#//Threshold">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="initialState" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="signalRef" upperBound="1" eType="#//EntitySignal"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="SampleConstant" eSuperTypes="#//Entity">
