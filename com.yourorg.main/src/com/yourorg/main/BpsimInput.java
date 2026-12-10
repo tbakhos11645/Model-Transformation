@@ -379,6 +379,9 @@ public final class BpsimInput {
    throw new IllegalArgumentException("Unknown BPMN Resource in "+parameter.getLocalName()+": "+raw);
   return new RoleSelection(res,count,explicitCount);
  }
+ private static boolean isMessageEvent(EObject e) {
+  return BpmnPreflight.list(e,"eventDefinitions").stream().anyMatch(d->BpmnPreflight.kind(d,"MessageEventDefinition"));
+ }
  private static String sanitizeId(String raw) {
   String s=raw==null?"":raw.trim().replaceAll("[^A-Za-z0-9_]","_");
   if(s.isEmpty()) s="Entity";
@@ -617,6 +620,8 @@ public final class BpsimInput {
     } else if(BpmnPreflight.kind(target,"StartEvent")) {
      if(!BpmnPreflight.kind(target.eContainer(),"Process"))
       throw new IllegalArgumentException("SubProcess StartEvent cannot have BPSim InterTriggerTimer/TriggerCount: "+ref);
+     if(isMessageEvent(target))
+      throw new IllegalArgumentException("Message StartEvent cannot have BPSim InterTriggerTimer/TriggerCount: "+ref);
      if(!gName.equals("ControlParameters"))
       throw new IllegalArgumentException("Trigger inputs currently require ControlParameters on StartEvent "+ref);
      allowed(group,"InterTriggerTimer","TriggerCount");
@@ -664,6 +669,15 @@ public final class BpsimInput {
       else { fields.put("renegeDistribution",parsed); fields.put("RenegeTime",0.0); }
       boundaryTimed.add(target);
      }
+    } else if(BpmnPreflight.kind(target,"MessageFlow")) {
+     if(!gName.equals("TimeParameters"))
+      throw new IllegalArgumentException("Unsupported BPSim parameter group "+gName+" on MessageFlow "+ref);
+     allowed(group,"TransferTime");
+     for(Element p:children(group)) {
+      Object parsed=parseTimeOrDist(bpmnPkg,p,base,"MsgTransferDist_"+ref,false,false);
+      if(parsed instanceof Double) fields.put("TravelTime",parsed);
+      else { fields.put("travelTimeDistribution",parsed); fields.put("TravelTime",0.0); }
+     }
     } else {
      throw new IllegalArgumentException("Unsupported BPSim elementRef target: "+target.eClass().getName()+" "+ref);
     }
@@ -703,7 +717,7 @@ public final class BpsimInput {
      }
     }
    }
-   if(BpmnPreflight.kind(e,"StartEvent") && BpmnPreflight.kind(e.eContainer(),"Process")) {
+   if(BpmnPreflight.kind(e,"StartEvent") && BpmnPreflight.kind(e.eContainer(),"Process") && !isMessageEvent(e)) {
     if(!arrivals.contains(e))throw new IllegalArgumentException("Start has no BPSim InterTriggerTimer; it must not inherit the legacy one-second default");
     if(!((List<?>)BpmnPreflight.get(e,"eventDefinitions")).isEmpty())throw new IllegalArgumentException("BPSim and BPMN timer definitions require an explicit precedence policy");
     var f=updates.get(e);f.putIfAbsent("MaxNumber",0);f.put("EntitiesPerArrival",1);
@@ -729,7 +743,7 @@ public final class BpsimInput {
    }
    if(BpmnPreflight.kind(e,"SequenceFlow") && BpmnPreflight.get(e,"BpsimProbability")!=null)
     throw new IllegalArgumentException("BPSim routing probabilities must come from the selected scenario");
-   if(BpmnPreflight.kind(e,"SequenceFlow")) {
+   if(BpmnPreflight.kind(e,"SequenceFlow") || BpmnPreflight.kind(e,"MessageFlow")) {
     var sfFields=updates.computeIfAbsent(e,k->new LinkedHashMap<>());
     if(!sfFields.containsKey("TravelTime") && !sfFields.containsKey("travelTimeDistribution"))
      sfFields.put("TravelTime",0.0);

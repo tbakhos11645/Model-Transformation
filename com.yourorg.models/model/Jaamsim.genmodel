@@ -334,6 +334,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Combine/numberToCombine"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Combine/duration"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Combine/retainAll"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Combine/match"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Combine/waitQueueList"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Assemble">

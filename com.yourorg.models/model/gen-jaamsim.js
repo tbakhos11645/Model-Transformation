@@ -155,7 +155,7 @@ def('EntityDelay', 'ProcessComponent', [['duration','D']], [['durationDistributi
 def('EntityProcessor', 'ProcessComponent', [['duration','D'],['numberEntities','I'],['capacity','I'],['numberOfUnits','S']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1],['resourceList','DisplayEntity',-1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
 def('Assign', 'ProcessComponent', [['attribute','S'],['value','S']], [['assignments','Expression',-1]]);
 def('Duplicate', 'ProcessComponent', [['number','I']], [['targetComponentList','ProcessComponent',-1]]);
-def('Combine', 'ProcessComponent', [['numberToCombine','I'],['duration','D'],['retainAll','B']], [['waitQueueList','Queue',-1]]);
+def('Combine', 'ProcessComponent', [['numberToCombine','I'],['duration','D'],['retainAll','B'],['match','S']], [['waitQueueList','Queue',-1]]);
 def('Assemble', 'ProcessComponent', [['numberToAssemble','I'],['duration','D']], [['waitQueueList','Queue',-1],['prototype','SimEntity',1]]);
 def('Pack', 'ProcessComponent', [['numberToPack','I'],['serviceTime','D']], [['waitQueue','Queue',1],['prototypeContainer','EntityContainer',1],['serviceTimeDistribution','Distribution',1]]);
 def('Unpack', 'ProcessComponent', [['numberToUnpack','I'],['serviceTime','D']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1]]);

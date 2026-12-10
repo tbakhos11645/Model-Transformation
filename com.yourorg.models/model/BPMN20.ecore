@@ -438,6 +438,9 @@
         eType="#//InteractionNode"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="messageRef" ordered="false"
         eType="#//Message"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="TravelTime" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="travelTimeDistribution"
+        ordered="false" eType="#//BpsimDistribution" containment="true"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="ConversationAssociation" eSuperTypes="#//BaseElement">
     <eStructuralFeatures xsi:type="ecore:EReference" name="innerConversationNodeRef"

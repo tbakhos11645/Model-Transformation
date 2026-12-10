@@ -40,6 +40,9 @@ public final class BpmnPreflight {
     private static void require(boolean ok, EObject e, String message, List<String> errors) {
         if (!ok) errors.add(label(e) + ": " + message);
     }
+    private static boolean hasEventDef(EObject e, String defKind) {
+        return list(e, "eventDefinitions").stream().anyMatch(d -> kind(d, defKind));
+    }
     private static boolean present(EObject e, String f) {
         Object v = get(e, f);
         return v instanceof List<?> ? !((List<?>) v).isEmpty() : v != null;
@@ -118,9 +121,14 @@ public final class BpmnPreflight {
             require(id.isEmpty() || ids.add(id), e, "Duplicate id " + id, errors);
             require(!e.eIsProxy(), e, "Unresolved proxy", errors);
             if (kind(e, "Definitions")) {
-                for (EObject root : list(e, "rootElements"))
-                    require(kind(root, "Process") || kind(root, "Resource") || kind(root, "Signal"),
-                        root, "Only Process, Resource, and Signal root elements are supported", errors);
+                int collabCount = 0;
+                for (EObject root : list(e, "rootElements")) {
+                    boolean validRoot = kind(root, "Process") || kind(root, "Resource") || kind(root, "Signal")
+                        || kind(root, "Message") || (kind(root, "Collaboration") && !kind(root, "Choreography"));
+                    require(validRoot, root, "Only Process, Resource, Signal, Collaboration, and Message root elements are supported", errors);
+                    if (kind(root, "Collaboration") && !kind(root, "Choreography")) collabCount++;
+                }
+                require(collabCount <= 1, e, "At most one Collaboration is supported per Definitions", errors);
             }
             if (kind(e, "FlowElement")) {
                 boolean supported = (kind(e, "StartEvent") || kind(e, "EndEvent") || kind(e, "Task")
@@ -133,6 +141,7 @@ public final class BpmnPreflight {
                     require(!Boolean.TRUE.equals(get(e, "triggeredByEvent")), e, "Event subprocesses are unsupported", errors);
                     require(kind(e.eContainer(), "Process"), e, "Nested SubProcess inside SubProcess is unsupported", errors);
                     require(list(e, "artifacts").isEmpty(), e, "SubProcess artifacts are unsupported", errors);
+                    require(list(e, "laneSets").isEmpty(), e, "SubProcess laneSets are unsupported", errors);
                 } else {
                     require(kind(e.eContainer(), "Process") || kind(e.eContainer(), "SubProcess"), e,
                         "FlowElements must be inside a Process or SubProcess", errors);
@@ -158,8 +167,9 @@ public final class BpmnPreflight {
                 }
             }
             if (kind(e, "Task")) {
-                // Subclasses share timing/queue semantics; their external work is not executed.
-                require(!kind(e, "SendTask") && !kind(e, "ReceiveTask"), e, "Message send/receive semantics are unsupported", errors);
+                if (kind(e, "SendTask") || kind(e, "ReceiveTask")) {
+                    require(kind(e.eContainer(), "Process"), e, "SendTask/ReceiveTask inside SubProcess is unsupported", errors);
+                }
                 require(!present(e, "script"), e, "Script execution is unsupported", errors);
                 nonnegative(e, "Time", errors);
                 nonnegative(e, "QueueMaxValidLength", errors);
@@ -209,6 +219,7 @@ public final class BpmnPreflight {
                 if (get(e, "downtime") instanceof EObject dt) validateDowntime(dt, e, errors);
                 String batchMode = text(e, "BatchMode");
                 if (!batchMode.isEmpty()) {
+                    require(!kind(e, "ReceiveTask"), e, "ReceiveTask cannot specify BatchMode", errors);
                     require(batchMode.equals("PACK") || batchMode.equals("UNPACK"), e,
                         "Task BatchMode must be PACK or UNPACK", errors);
                     Object bsObj = get(e, "BatchSize");
@@ -299,6 +310,24 @@ public final class BpmnPreflight {
                         require(false, m, "Unsupported Process BpsimMetric kind: " + mKind + "; use EXPRESSION_STATISTICS, EXPRESSION_LOGGER, or CUSTOM_OUTPUT", errors);
                     }
                 }
+                for (EObject ls : list(e, "laneSets")) {
+                    Set<EObject> laneSeen = new HashSet<>();
+                    for (EObject lane : list(ls, "lanes")) {
+                        require(!present(lane, "childLaneSet"), lane, "Nested childLaneSet in Lane is unsupported", errors);
+                        List<EObject> refs = list(lane, "flowNodeRefs");
+                        require(!refs.isEmpty(), lane, "Lane must reference at least one FlowNode", errors);
+                        for (EObject fn : refs) {
+                            require(fn != null && !fn.eIsProxy() && kind(fn, "FlowNode") && fn.eContainer() == e && !kind(fn, "BoundaryEvent"),
+                                lane, "Lane flowNodeRefs must be non-boundary FlowNodes in the same Process", errors);
+                            if (fn != null) require(laneSeen.add(fn), lane, "FlowNode assigned to multiple Lanes in the same LaneSet", errors);
+                        }
+                        Object partRef = get(lane, "partitionElementRef");
+                        if (partRef instanceof EObject pr) {
+                            require(!pr.eIsProxy() && kind(pr, "Resource") && pr.eContainer() == defsRoot,
+                                lane, "Lane partitionElementRef must reference a Resource in the same Definitions", errors);
+                        }
+                    }
+                }
             }
             if (kind(e, "StartEvent")) {
                 for (String f : List.of("FirstArrivalTime", "InterArrivalTime", "EntitiesPerArrival", "MaxNumber")) nonnegative(e, f, errors);
@@ -309,52 +338,62 @@ public final class BpmnPreflight {
                         e, "SubProcess StartEvent cannot have BPSim arrival distributions", errors);
                 } else {
                     require(defs.size() <= 1, e, "Multiple start event definitions are unsupported", errors);
-                    if (get(e, "interArrivalDistribution") != null || get(e, "firstArrivalDistribution") != null)
-                        require(defs.isEmpty(), e, "Start cannot combine a BPSim distribution with a BPMN TimerEventDefinition", errors);
-                    for (EObject timer : defs) {
-                        require(kind(timer, "TimerEventDefinition"), e, "Only none/timer start events are supported", errors);
-                        if (!kind(timer, "TimerEventDefinition")) continue;
-                        require(get(timer, "timeDate") == null, timer, "Absolute timer dates are unsupported", errors);
-                        require(get(timer, "timeCycle") == null || get(timer, "timeDuration") == null, timer, "Use one timer expression: timeCycle or timeDuration", errors);
-                        require(get(timer, "timeCycle") != null || get(timer, "timeDuration") != null, timer, "Timer has no duration/cycle", errors);
-                        for (String f : List.of("timeDuration", "timeCycle")) {
-                            Object ex = get(timer, f);
-                            if (ex instanceof EObject) {
-                                try {
-                                    double seconds = seconds((EObject) ex);
-                                    require(Double.isFinite(seconds) && seconds >= 0 && (!f.equals("timeCycle") || seconds > 0), timer, "Invalid timer value", errors);
-                                    String target = f.equals("timeCycle") ? "InterArrivalTime" : "FirstArrivalTime";
-                                    require(!e.eIsSet(e.eClass().getEStructuralFeature(target)), e, "Specify either timer " + f + " or " + target + ", not both", errors);
-                                    updates.computeIfAbsent(e, k -> new LinkedHashMap<>()).put(target, seconds);
-                                    if (f.equals("timeCycle") && !e.eIsSet(e.eClass().getEStructuralFeature("FirstArrivalTime")))
-                                        updates.get(e).put("FirstArrivalTime", seconds);
-                                    // A duration-only timer starts the process once unless MaxNumber overrides it.
-                                    if (f.equals("timeDuration") && get(timer, "timeCycle") == null && ((Number) get(e, "MaxNumber")).intValue() == 0)
-                                        updates.get(e).put("MaxNumber", 1);
-                                } catch (RuntimeException exn) { errors.add(label(timer) + ": " + exn.getMessage()); }
+                    if (hasEventDef(e, "MessageEventDefinition")) {
+                        require(defs.size() == 1, e, "Multiple start event definitions are unsupported", errors);
+                        require(get(e, "interArrivalDistribution") == null && get(e, "firstArrivalDistribution") == null,
+                            e, "Message StartEvent cannot have BPSim arrival distributions", errors);
+                        for (String f : List.of("FirstArrivalTime", "InterArrivalTime", "EntitiesPerArrival", "MaxNumber"))
+                            require(!e.eIsSet(e.eClass().getEStructuralFeature(f)), e, "Message StartEvent cannot specify " + f, errors);
+                    } else {
+                        if (get(e, "interArrivalDistribution") != null || get(e, "firstArrivalDistribution") != null)
+                            require(defs.isEmpty(), e, "Start cannot combine a BPSim distribution with a BPMN TimerEventDefinition", errors);
+                        for (EObject timer : defs) {
+                            require(kind(timer, "TimerEventDefinition"), e, "Only none, timer, or message start events are supported", errors);
+                            if (!kind(timer, "TimerEventDefinition")) continue;
+                            require(get(timer, "timeDate") == null, timer, "Absolute timer dates are unsupported", errors);
+                            require(get(timer, "timeCycle") == null || get(timer, "timeDuration") == null, timer, "Use one timer expression: timeCycle or timeDuration", errors);
+                            require(get(timer, "timeCycle") != null || get(timer, "timeDuration") != null, timer, "Timer has no duration/cycle", errors);
+                            for (String f : List.of("timeDuration", "timeCycle")) {
+                                Object ex = get(timer, f);
+                                if (ex instanceof EObject) {
+                                    try {
+                                        double seconds = seconds((EObject) ex);
+                                        require(Double.isFinite(seconds) && seconds >= 0 && (!f.equals("timeCycle") || seconds > 0), timer, "Invalid timer value", errors);
+                                        String target = f.equals("timeCycle") ? "InterArrivalTime" : "FirstArrivalTime";
+                                        require(!e.eIsSet(e.eClass().getEStructuralFeature(target)), e, "Specify either timer " + f + " or " + target + ", not both", errors);
+                                        updates.computeIfAbsent(e, k -> new LinkedHashMap<>()).put(target, seconds);
+                                        if (f.equals("timeCycle") && !e.eIsSet(e.eClass().getEStructuralFeature("FirstArrivalTime")))
+                                            updates.get(e).put("FirstArrivalTime", seconds);
+                                        // A duration-only timer starts the process once unless MaxNumber overrides it.
+                                        if (f.equals("timeDuration") && get(timer, "timeCycle") == null && ((Number) get(e, "MaxNumber")).intValue() == 0)
+                                            updates.get(e).put("MaxNumber", 1);
+                                    } catch (RuntimeException exn) { errors.add(label(timer) + ": " + exn.getMessage()); }
+                                }
                             }
                         }
+                        // Legacy compatibility policy: zero/unset interval and batch size
+                        // mean 1 second and 1 entity. Non-unsettable Ecore numeric fields
+                        // cannot reliably distinguish an explicit zero from an omitted value.
+                        // BpsimInput rejects unsupported zero arrivals before reaching here.
+                        // Preserve staged timer values; validate first, mutate only on success.
+                        Map<String,Object> startValues = updates.computeIfAbsent(e, k -> new LinkedHashMap<>());
+                        Object interval = startValues.getOrDefault("InterArrivalTime", get(e, "InterArrivalTime"));
+                        if (interval instanceof Number && ((Number) interval).doubleValue() == 0)
+                            startValues.put("InterArrivalTime", 1.0);
+                        if (get(e, "EntitiesPerArrival") instanceof Number && ((Number) get(e, "EntitiesPerArrival")).intValue() == 0)
+                            startValues.put("EntitiesPerArrival", 1);
                     }
-                    // Legacy compatibility policy: zero/unset interval and batch size
-                    // mean 1 second and 1 entity. Non-unsettable Ecore numeric fields
-                    // cannot reliably distinguish an explicit zero from an omitted value.
-                    // BpsimInput rejects unsupported zero arrivals before reaching here.
-                    // Preserve staged timer values; validate first, mutate only on success.
-                    Map<String,Object> startValues = updates.computeIfAbsent(e, k -> new LinkedHashMap<>());
-                    Object interval = startValues.getOrDefault("InterArrivalTime", get(e, "InterArrivalTime"));
-                    if (interval instanceof Number && ((Number) interval).doubleValue() == 0)
-                        startValues.put("InterArrivalTime", 1.0);
-                    if (get(e, "EntitiesPerArrival") instanceof Number && ((Number) get(e, "EntitiesPerArrival")).intValue() == 0)
-                        startValues.put("EntitiesPerArrival", 1);
                 }
             } else if (kind(e, "IntermediateThrowEvent")) {
                 List<EObject> defs = list(e, "eventDefinitions");
-                require(defs.size() == 1 && kind(defs.get(0), "SignalEventDefinition"), e,
-                    "IntermediateThrowEvent requires one SignalEventDefinition", errors);
-                if (defs.size() == 1 && kind(defs.get(0), "SignalEventDefinition")) {
+                boolean validThrow = defs.size() == 1 && (kind(defs.get(0), "SignalEventDefinition") || kind(defs.get(0), "MessageEventDefinition"));
+                require(validThrow, e, "IntermediateThrowEvent requires one SignalEventDefinition or MessageEventDefinition", errors);
+                if (validThrow && kind(defs.get(0), "SignalEventDefinition")) {
                     EObject sig = (EObject) get(defs.get(0), "signalRef");
                     require(sig != null && !sig.eIsProxy() && kind(sig, "Signal") && sig.eContainer() == defsRoot,
                         defs.get(0), "SignalEventDefinition signalRef must reference a Signal in the same Definitions", errors);
+                } else if (validThrow && kind(defs.get(0), "MessageEventDefinition")) {
+                    require(kind(e.eContainer(), "Process"), e, "Message IntermediateThrowEvent inside SubProcess is unsupported", errors);
                 }
             } else if (kind(e, "IntermediateCatchEvent")) {
                 nonnegative(e, "DelayDuration", errors);
@@ -362,7 +401,7 @@ public final class BpmnPreflight {
                 require(defs.size() <= 1, e, "Multiple event definitions on IntermediateCatchEvent are unsupported", errors);
                 boolean hasBpsimDelay = get(e, "delayDistribution") != null || e.eIsSet(e.eClass().getEStructuralFeature("DelayDuration"));
                 if (defs.isEmpty()) {
-                    require(hasBpsimDelay, e, "IntermediateCatchEvent requires a TimerEventDefinition, SignalEventDefinition, ConditionalEventDefinition, or BPSim timing parameter", errors);
+                    require(hasBpsimDelay, e, "IntermediateCatchEvent requires a TimerEventDefinition, SignalEventDefinition, ConditionalEventDefinition, MessageEventDefinition, or BPSim timing parameter", errors);
                 } else {
                     EObject def = defs.get(0);
                     if (kind(def, "SignalEventDefinition")) {
@@ -370,6 +409,9 @@ public final class BpmnPreflight {
                         EObject sig = (EObject) get(def, "signalRef");
                         require(sig != null && !sig.eIsProxy() && kind(sig, "Signal") && sig.eContainer() == defsRoot,
                             def, "SignalEventDefinition signalRef must reference a Signal in the same Definitions", errors);
+                    } else if (kind(def, "MessageEventDefinition")) {
+                        require(kind(e.eContainer(), "Process"), e, "Message IntermediateCatchEvent inside SubProcess is unsupported", errors);
+                        require(!hasBpsimDelay, e, "Message IntermediateCatchEvent cannot specify DelayDuration", errors);
                     } else if (kind(def, "ConditionalEventDefinition")) {
                         require(!hasBpsimDelay, e, "Conditional IntermediateCatchEvent cannot specify DelayDuration", errors);
                         Object condExpr = get(def, "condition");
@@ -379,7 +421,7 @@ public final class BpmnPreflight {
                             updates.computeIfAbsent(e, k -> new LinkedHashMap<>()).put("ConditionExpression", cond);
                         }
                     } else {
-                        require(kind(def, "TimerEventDefinition"), e, "Only timer, signal, or conditional IntermediateCatchEvent is supported", errors);
+                        require(kind(def, "TimerEventDefinition"), e, "Only timer, signal, message, or conditional IntermediateCatchEvent is supported", errors);
                         if (kind(def, "TimerEventDefinition")) {
                             require(get(def, "timeDate") == null && get(def, "timeCycle") == null && get(def, "timeDuration") != null,
                                 def, "IntermediateCatchEvent timer requires timeDuration only", errors);
@@ -424,7 +466,12 @@ public final class BpmnPreflight {
                     }
                 }
             } else if (kind(e, "EndEvent")) {
-                require(list(e, "eventDefinitions").isEmpty(), e, "Only none end events are supported", errors);
+                List<EObject> defs = list(e, "eventDefinitions");
+                boolean validEnd = defs.isEmpty() || (defs.size() == 1 && kind(defs.get(0), "MessageEventDefinition"));
+                require(validEnd, e, "Only none or message end events are supported", errors);
+                if (defs.size() == 1 && kind(defs.get(0), "MessageEventDefinition")) {
+                    require(kind(e.eContainer(), "Process"), e, "Message EndEvent inside SubProcess is unsupported", errors);
+                }
             }
             if (kind(e, "SequenceFlow")) {
                 nonnegative(e, "TravelTime", errors);
@@ -542,6 +589,70 @@ public final class BpmnPreflight {
                 if (kind(n, "BoundaryEvent") && get(n, "attachedToRef") instanceof EObject) work.add((EObject) get(n, "attachedToRef"));
             }
             for (EObject n : nodes) require(terminating.contains(n), n, "Node has no structural path to an end", errors);
+        }
+        // Validate Collaboration, Participants, and MessageFlows across Processes.
+        Map<EObject, List<EObject>> outMsgFlows = new LinkedHashMap<>();
+        Map<EObject, List<EObject>> inMsgFlows = new LinkedHashMap<>();
+        for (EObject collab : all.stream().filter(e -> kind(e, "Collaboration") && !kind(e, "Choreography")).toList()) {
+            for (String f : List.of("conversations", "conversationLinks", "choreographyRef", "participantAssociations",
+                    "messageFlowAssociations", "conversationAssociations", "correlationKeys", "artifacts")) {
+                require(!present(collab, f), collab, "Unsupported Collaboration feature " + f, errors);
+            }
+            Set<EObject> seenProcs = new HashSet<>();
+            for (EObject part : list(collab, "participants")) {
+                for (String f : List.of("participantMultiplicity", "interfaceRefs", "endPointRefs"))
+                    require(!present(part, f), part, "Unsupported Participant feature " + f, errors);
+                Object pr = get(part, "processRef");
+                require(pr instanceof EObject && !((EObject) pr).eIsProxy() && kind((EObject) pr, "Process") && ((EObject) pr).eContainer() == defsRoot,
+                    part, "Participant processRef must reference a Process in the same Definitions (black-box pools are unsupported)", errors);
+                if (pr instanceof EObject proc) {
+                    require(seenProcs.add(proc), part, "Multiple Participants reference the same Process", errors);
+                }
+            }
+            for (EObject mf : list(collab, "messageFlows")) {
+                nonnegative(mf, "TravelTime", errors);
+                EObject src = (EObject) get(mf, "sourceRef");
+                EObject tgt = (EObject) get(mf, "targetRef");
+                require(src != null && tgt != null && !src.eIsProxy() && !tgt.eIsProxy(), mf, "MessageFlow requires sourceRef and targetRef", errors);
+                if (src != null && tgt != null) {
+                    require(kind(src.eContainer(), "Process") && kind(tgt.eContainer(), "Process") && src.eContainer() != tgt.eContainer(),
+                        mf, "MessageFlow must connect nodes in two different Processes", errors);
+                    boolean validSrc = kind(src, "SendTask")
+                        || (kind(src, "IntermediateThrowEvent") && hasEventDef(src, "MessageEventDefinition"))
+                        || (kind(src, "EndEvent") && hasEventDef(src, "MessageEventDefinition"));
+                    boolean validTgt = kind(tgt, "ReceiveTask")
+                        || (kind(tgt, "StartEvent") && hasEventDef(tgt, "MessageEventDefinition"))
+                        || (kind(tgt, "IntermediateCatchEvent") && hasEventDef(tgt, "MessageEventDefinition"));
+                    require(validSrc, mf, "MessageFlow sourceRef must be a SendTask, message IntermediateThrowEvent, or message EndEvent", errors);
+                    require(validTgt, mf, "MessageFlow targetRef must be a ReceiveTask, message StartEvent, or message IntermediateCatchEvent", errors);
+                    outMsgFlows.computeIfAbsent(src, k -> new ArrayList<>()).add(mf);
+                    inMsgFlows.computeIfAbsent(tgt, k -> new ArrayList<>()).add(mf);
+                }
+            }
+        }
+        for (EObject n : all) {
+            boolean isSender = kind(n, "SendTask")
+                || (kind(n, "IntermediateThrowEvent") && hasEventDef(n, "MessageEventDefinition"))
+                || (kind(n, "EndEvent") && hasEventDef(n, "MessageEventDefinition"));
+            boolean isReceiver = kind(n, "ReceiveTask")
+                || (kind(n, "StartEvent") && hasEventDef(n, "MessageEventDefinition"))
+                || (kind(n, "IntermediateCatchEvent") && hasEventDef(n, "MessageEventDefinition"));
+            if (isSender) {
+                require(outMsgFlows.getOrDefault(n, List.of()).size() == 1, n,
+                    "Sending node requires exactly one outgoing MessageFlow", errors);
+            }
+            if (isReceiver) {
+                require(inMsgFlows.getOrDefault(n, List.of()).size() == 1, n,
+                    "Receiving node requires exactly one incoming MessageFlow", errors);
+            }
+        }
+        if (!processes.isEmpty()) {
+            long nonMsgStarts = processes.stream()
+                .flatMap(p -> list(p, "flowElements").stream())
+                .filter(n -> kind(n, "StartEvent") && !hasEventDef(n, "MessageEventDefinition"))
+                .count();
+            require(nonMsgStarts >= 1, defsRoot != null ? defsRoot : all.get(0),
+                "At least one non-message StartEvent is required to drive simulation arrivals", errors);
         }
         if (!errors.isEmpty()) throw new IllegalArgumentException("BPMN preflight failed:\n - " + String.join("\n - ", errors));
         updates.forEach((e, fields) -> fields.forEach((name, value) -> e.eSet(e.eClass().getEStructuralFeature(name), value)));

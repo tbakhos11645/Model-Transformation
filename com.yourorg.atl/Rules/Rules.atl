@@ -33,6 +33,12 @@ helper def: rootResources(d : OclAny) : Sequence(OclAny) =
   d.rootElements->select(e | e.oclIsKindOf(BPMN!Resource))->asSequence();
 helper def: rootSignals(d : OclAny) : Sequence(OclAny) =
   d.rootElements->select(e | e.oclIsKindOf(BPMN!Signal))->asSequence();
+helper def: collaborations(d : OclAny) : Sequence(OclAny) =
+  d.rootElements->select(e | e.oclIsKindOf(BPMN!Collaboration))->asSequence();
+helper def: allMessageFlows(d : OclAny) : Sequence(OclAny) =
+  thisModule.collaborations(d)->collect(c | c.messageFlows)->flatten()->asSequence();
+helper def: allLanes(p : OclAny) : Sequence(OclAny) =
+  p.laneSets->collect(ls | ls.lanes)->flatten()->select(l | not l.flowNodeRefs->isEmpty())->asSequence();
 helper def: flowNodes(p : OclAny) : Sequence(OclAny) =
   p.flowElements->select(e | e.oclIsKindOf(BPMN!FlowNode))->asSequence();
 helper def: seqFlows(p : OclAny) : Sequence(OclAny) =
@@ -76,8 +82,32 @@ helper def: isSignalCatch(ice : OclAny) : Boolean =
   ice.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!SignalEventDefinition));
 helper def: isCondCatch(ice : OclAny) : Boolean =
   ice.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!ConditionalEventDefinition));
+helper def: isMessageCatch(ice : OclAny) : Boolean =
+  ice.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!MessageEventDefinition));
 helper def: isTimerCatch(ice : OclAny) : Boolean =
-  not thisModule.isSignalCatch(ice) and not thisModule.isCondCatch(ice);
+  not thisModule.isSignalCatch(ice) and not thisModule.isCondCatch(ice) and not thisModule.isMessageCatch(ice);
+helper def: isMessageStart(s : OclAny) : Boolean =
+  s.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!MessageEventDefinition));
+helper def: isMessageEnd(e : OclAny) : Boolean =
+  e.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!MessageEventDefinition));
+helper def: isMessageThrow(ite : OclAny) : Boolean =
+  ite.eventDefinitions->exists(d | d.oclIsKindOf(BPMN!MessageEventDefinition));
+helper def: outMsgFlow(fn : OclAny) : OclAny =
+  let hits : Sequence(OclAny) = thisModule.allMessageFlows(thisModule.owningDefinitions(fn))
+    ->select(mf | mf.sourceRef = fn)->asSequence() in
+  if hits->isEmpty() then OclUndefined else hits->first() endif;
+helper def: msgFlowConveyor(fn : OclAny) : Jaamsim!EntityConveyor =
+  thisModule.resolveTemp(thisModule.outMsgFlow(fn), 'mfConv');
+helper def: hasMessageSync(d : OclAny) : Boolean =
+  d.processes()->exists(p | thisModule.flowNodes(p)->exists(n |
+    n.oclIsKindOf(BPMN!ReceiveTask) or (n.oclIsKindOf(BPMN!IntermediateCatchEvent) and thisModule.isMessageCatch(n))));
+helper def: hasUserCorrProp(d : OclAny) : Boolean =
+  d.processes()->exists(p | p.properties->exists(pr | pr.name = 'CorrelationId'));
+helper def: messageTargetComponent(fn : OclAny) : Jaamsim!ProcessComponent =
+  if fn.oclIsKindOf(BPMN!StartEvent) then thisModule.resolveTemp(fn, 'msgStart') else
+  if fn.oclIsKindOf(BPMN!ReceiveTask) then thisModule.ReceiveMsgQueue(fn) else
+  if fn.oclIsKindOf(BPMN!IntermediateCatchEvent) then thisModule.resolveTemp(fn, 'msgQ')
+  else OclUndefined endif endif endif;
 helper def: catchSignalRef(ice : OclAny) : OclAny =
   ice.eventDefinitions->select(d | d.oclIsKindOf(BPMN!SignalEventDefinition))->first().signalRef;
 helper def: throwSignalRef(ite : OclAny) : OclAny =
@@ -141,11 +171,16 @@ helper def: forcMaint(x : OclAny) : Sequence(Jaamsim!DowntimeEntity) =
 helper def: entryComponent(fn : OclAny) : Jaamsim!ProcessComponent =
   if fn.oclIsUndefined() then OclUndefined else
     if fn.oclIsKindOf(BPMN!StartEvent) then
-      if fn.eContainer().oclIsKindOf(BPMN!Process) then thisModule.resolveTemp(fn, 'gen')
+      if fn.eContainer().oclIsKindOf(BPMN!Process) then
+        if thisModule.isMessageStart(fn) then thisModule.resolveTemp(fn, 'msgStart')
+        else thisModule.resolveTemp(fn, 'gen') endif
       else thisModule.resolveTemp(fn, 'subStart') endif else
+    if fn.oclIsKindOf(BPMN!ReceiveTask) then thisModule.ReceiveWaitQueue(fn) else
     if fn.oclIsKindOf(BPMN!Task) then thisModule.resolveTemp(fn, 'q') else
     if fn.oclIsKindOf(BPMN!EndEvent) then
-      if fn.eContainer().oclIsKindOf(BPMN!Process) then thisModule.resolveTemp(fn, 'sink')
+      if fn.eContainer().oclIsKindOf(BPMN!Process) then
+        if thisModule.isMessageEnd(fn) then thisModule.resolveTemp(fn, 'msgEnd')
+        else thisModule.resolveTemp(fn, 'sink') endif
       else thisModule.resolveTemp(fn, 'subEnd') endif else
     if fn.oclIsKindOf(BPMN!ExclusiveGateway) then thisModule.resolveTemp(fn, 'br') else
     if fn.oclIsKindOf(BPMN!ParallelGateway) then
@@ -154,13 +189,22 @@ helper def: entryComponent(fn : OclAny) : Jaamsim!ProcessComponent =
     if fn.oclIsKindOf(BPMN!IntermediateCatchEvent) then
       if thisModule.isTimerCatch(fn) then thisModule.resolveTemp(fn, 'delay')
       else thisModule.resolveTemp(fn, 'q') endif else
-    if fn.oclIsKindOf(BPMN!IntermediateThrowEvent) then thisModule.resolveTemp(fn, 'sig') else
+    if fn.oclIsKindOf(BPMN!IntermediateThrowEvent) then
+      if thisModule.isMessageThrow(fn) then thisModule.resolveTemp(fn, 'msgDup')
+      else thisModule.resolveTemp(fn, 'sig') endif else
     if fn.oclIsKindOf(BPMN!SubProcess) then thisModule.resolveTemp(fn, 'sub')
-    else OclUndefined endif endif endif endif endif endif endif endif
+    else OclUndefined endif endif endif endif endif endif endif endif endif
   endif;
 helper def: containerComponents(c : OclAny) : Sequence(Jaamsim!ProcessComponent) =
   thisModule.flowNodes(c)->reject(n | n.oclIsKindOf(BPMN!BoundaryEvent) or n.oclIsKindOf(BPMN!SubProcess))
     ->collect(n | thisModule.entryComponent(n))->flatten()
+  ->union(thisModule.flowNodes(c)
+    ->select(n | n.oclIsKindOf(BPMN!StartEvent) and n.eContainer().oclIsKindOf(BPMN!Process)
+      and not thisModule.isMessageStart(n) and thisModule.hasMessageSync(thisModule.owningDefinitions(n)))
+    ->collect(s | thisModule.StartCorrAssign(s))->flatten())
+  ->union(thisModule.flowNodes(c)
+    ->select(n | n.oclIsKindOf(BPMN!ReceiveTask))
+    ->collect(t | Sequence{thisModule.ReceiveMsgQueue(t), thisModule.ReceiveCombine(t), thisModule.resolveTemp(t, 'q')})->flatten())
   ->union(thisModule.flowNodes(c)
     ->select(n | n.oclIsKindOf(BPMN!Task) and thisModule.isPlainServer(n))
     ->collect(t | thisModule.resolveTemp(t, 'srv'))->flatten())
@@ -186,8 +230,14 @@ helper def: containerComponents(c : OclAny) : Sequence(Jaamsim!ProcessComponent)
     ->select(n | n.oclIsKindOf(BPMN!Task) and not thisModule.taskLoggerMetric(n).oclIsUndefined())
     ->collect(t | thisModule.Metric2EntityLogger(thisModule.taskLoggerMetric(t)))->flatten())
   ->union(thisModule.flowNodes(c)
-    ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and not thisModule.isTimerCatch(n))
+    ->select(n | n.oclIsKindOf(BPMN!SendTask))
+    ->collect(t | thisModule.SendTaskDuplicate(t))->flatten())
+  ->union(thisModule.flowNodes(c)
+    ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and (thisModule.isSignalCatch(n) or thisModule.isCondCatch(n)))
     ->collect(ice | thisModule.resolveTemp(ice, 'gate'))->flatten())
+  ->union(thisModule.flowNodes(c)
+    ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and thisModule.isMessageCatch(n))
+    ->collect(ice | Sequence{thisModule.resolveTemp(ice, 'msgQ'), thisModule.resolveTemp(ice, 'comb')})->flatten())
   ->union(thisModule.seqFlows(c)
     ->collect(sf | thisModule.resolveTemp(sf, 'conv'))->flatten())
   ->union(thisModule.seqFlows(c)
@@ -197,7 +247,8 @@ helper def: nextConveyor(fn : OclAny) : Jaamsim!EntityConveyor =
   if thisModule.outFlows(fn)->isEmpty() then OclUndefined
   else thisModule.resolveTemp(thisModule.outFlows(fn)->first(), 'conv') endif;
 helper def: afterLogger(t : OclAny) : Jaamsim!ProcessComponent =
-  thisModule.nextConveyor(t);
+  if t.oclIsKindOf(BPMN!SendTask) then thisModule.SendTaskDuplicate(t)
+  else thisModule.nextConveyor(t) endif;
 helper def: afterStats(t : OclAny) : Jaamsim!ProcessComponent =
   if thisModule.taskLoggerMetric(t).oclIsUndefined() then thisModule.afterLogger(t)
   else thisModule.Metric2EntityLogger(thisModule.taskLoggerMetric(t)) endif;
@@ -215,9 +266,13 @@ helper def: groupMemberComponent(fe : OclAny) : Jaamsim!Entity =
     if thisModule.isPlainServer(fe) then thisModule.resolveTemp(fe, 'srv') else
     if thisModule.isSeizeTask(fe) then thisModule.resolveTemp(fe, 'work') else
     thisModule.resolveTemp(fe, 'proc') endif endif endif endif else
-  if fe.oclIsKindOf(BPMN!IntermediateCatchEvent) and not thisModule.isTimerCatch(fe) then
-    thisModule.resolveTemp(fe, 'gate')
-  else thisModule.entryComponent(fe) endif endif endif;
+  if fe.oclIsKindOf(BPMN!IntermediateCatchEvent) then
+    if thisModule.isMessageCatch(fe) then thisModule.resolveTemp(fe, 'comb') else
+    if not thisModule.isTimerCatch(fe) then thisModule.resolveTemp(fe, 'gate')
+    else thisModule.resolveTemp(fe, 'delay') endif endif else
+  if fe.oclIsKindOf(BPMN!IntermediateThrowEvent) and thisModule.isMessageThrow(fe) then
+    thisModule.resolveTemp(fe, 'msgDup')
+  else thisModule.entryComponent(fe) endif endif endif endif;
 
 rule Definitions2SimulationModel {
   from d : BPMN!Definitions
@@ -238,7 +293,9 @@ rule Definitions2SimulationModel {
         ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and thisModule.isCondCatch(n))
         ->collect(ice | thisModule.resolveTemp(ice, 'eth')))->flatten())->asSequence(),
     groups <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!Group)))->flatten()
-      ->collect(g | thisModule.resolveTemp(g, 'grp'))->asSequence(),
+      ->collect(g | thisModule.resolveTemp(g, 'grp'))
+      ->union(d.processes()->collect(p | thisModule.allLanes(p))->flatten()
+        ->collect(l | thisModule.resolveTemp(l, 'grp')))->asSequence(),
     annotations <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!TextAnnotation)))->flatten()
       ->collect(ta | thisModule.resolveTemp(ta, 'txt'))->asSequence(),
     expressionStats <- d.processes()->collect(p | p.metrics->select(m | m.kind = 'EXPRESSION_STATISTICS'))->flatten()
@@ -253,13 +310,19 @@ rule Definitions2SimulationModel {
       ->union(thisModule.allContainers(d)->collect(p | thisModule.allBpsimDists(p)
         ->collect(bd | thisModule.BpsimDist2JaamsimDist(bd)))->flatten())
       ->union(thisModule.allDowntimes(d)->collect(dt | thisModule.downtimeDists(dt))->flatten()
+        ->collect(bd | thisModule.BpsimDist2JaamsimDist(bd)))
+      ->union(thisModule.allMessageFlows(d)->collect(mf | mf.travelTimeDistribution)
+        ->select(x | not x.oclIsUndefined())
         ->collect(bd | thisModule.BpsimDist2JaamsimDist(bd)))->asSequence(),
-    components <- d.processes()->collect(p | thisModule.containerComponents(p))->flatten()->asSequence()
+    components <- d.processes()->collect(p | thisModule.containerComponents(p))->flatten()
+      ->union(thisModule.allMessageFlows(d)->collect(mf | thisModule.resolveTemp(mf, 'mfConv')))->asSequence()
   ),
   se : Jaamsim!SimEntity (
     name <- 'Entity1',
     attributes <- d.processes()->collect(p | p.properties)->flatten()
-      ->collect(pr | thisModule.Property2Attribute(pr))->asSequence(),
+      ->collect(pr | thisModule.Property2Attribute(pr))
+      ->union(if thisModule.hasMessageSync(d) and not thisModule.hasUserCorrProp(d)
+        then Sequence{thisModule.CorrelationAttr(d)} else Sequence{} endif)->asSequence(),
     customOutputs <- d.processes()->collect(p | p.metrics->select(m | m.kind = 'CUSTOM_OUTPUT'))->flatten()
       ->collect(m | thisModule.Metric2CustomOutput(m))->asSequence()
   )
@@ -323,7 +386,7 @@ rule SequenceFlow2EntityConveyor {
   )
 }
 rule StartEvent2EntityGenerator {
-  from s : BPMN!StartEvent (s.eContainer().oclIsKindOf(BPMN!Process))
+  from s : BPMN!StartEvent (s.eContainer().oclIsKindOf(BPMN!Process) and not thisModule.isMessageStart(s))
   to gen : Jaamsim!EntityGenerator (
     name <- thisModule.safeStr(s.name, 'Start_' + thisModule.safeId(s)),
     prototype <- thisModule.resolveTemp(thisModule.owningDefinitions(s), 'se'),
@@ -331,7 +394,8 @@ rule StartEvent2EntityGenerator {
     interArrivalTime <- s.InterArrivalTime,
     entitiesPerArrival <- s.EntitiesPerArrival,
     maxNumber <- s.MaxNumber,
-    nextComponent <- thisModule.nextConveyor(s),
+    nextComponent <- if thisModule.hasMessageSync(thisModule.owningDefinitions(s))
+      then thisModule.StartCorrAssign(s) else thisModule.nextConveyor(s) endif,
     firstArrivalDistribution <- if not s.firstArrivalDistribution.oclIsUndefined() then
       thisModule.BpsimDist2JaamsimDist(s.firstArrivalDistribution)
       else if s.UseInterArrivalDistForFirst and not s.interArrivalDistribution.oclIsUndefined() then
@@ -339,6 +403,14 @@ rule StartEvent2EntityGenerator {
       else OclUndefined endif endif,
     interArrivalDistribution <- if s.interArrivalDistribution.oclIsUndefined() then OclUndefined
       else thisModule.BpsimDist2JaamsimDist(s.interArrivalDistribution) endif
+  )
+}
+rule MessageStartEvent2Delay {
+  from s : BPMN!StartEvent (s.eContainer().oclIsKindOf(BPMN!Process) and thisModule.isMessageStart(s))
+  to msgStart : Jaamsim!EntityDelay (
+    name <- thisModule.safeStr(s.name, 'Start_' + thisModule.safeId(s)),
+    duration <- 0.0,
+    nextComponent <- thisModule.nextConveyor(s)
   )
 }
 rule SubStartEvent2SubModelStart {
@@ -349,9 +421,34 @@ rule SubStartEvent2SubModelStart {
   )
 }
 rule EndEvent2EntitySink {
-  from e : BPMN!EndEvent (e.eContainer().oclIsKindOf(BPMN!Process))
+  from e : BPMN!EndEvent (e.eContainer().oclIsKindOf(BPMN!Process) and not thisModule.isMessageEnd(e))
   to sink : Jaamsim!EntitySink (
     name <- thisModule.safeStr(e.name, 'End_' + thisModule.safeId(e))
+  )
+}
+rule MessageEndEvent2Delay {
+  from e : BPMN!EndEvent (e.eContainer().oclIsKindOf(BPMN!Process) and thisModule.isMessageEnd(e))
+  to msgEnd : Jaamsim!EntityDelay (
+    name <- thisModule.safeStr(e.name, 'End_' + thisModule.safeId(e)),
+    duration <- 0.0,
+    nextComponent <- thisModule.msgFlowConveyor(e)
+  )
+}
+rule MessageFlow2EntityConveyor {
+  from mf : BPMN!MessageFlow
+  to mfConv : Jaamsim!EntityConveyor (
+    name <- 'MsgFlow_' + thisModule.safeId(mf),
+    nextComponent <- thisModule.messageTargetComponent(mf.targetRef),
+    travelTime <- mf.TravelTime,
+    travelTimeDistribution <- if mf.travelTimeDistribution.oclIsUndefined() then OclUndefined
+      else thisModule.BpsimDist2JaamsimDist(mf.travelTimeDistribution) endif
+  )
+}
+rule Lane2Group {
+  from l : BPMN!Lane (not l.flowNodeRefs->isEmpty())
+  to grp : Jaamsim!Group (
+    name <- thisModule.safeStr(l.name, 'Lane_' + thisModule.safeId(l)),
+    members <- l.flowNodeRefs->collect(fe | thisModule.groupMemberComponent(fe))->asSequence()
   )
 }
 rule SubEndEvent2SubModelEnd {
@@ -606,12 +703,93 @@ lazy rule Metric2CustomOutput {
   )
 }
 rule IntermediateThrowEvent2EntitySignal {
-  from ite : BPMN!IntermediateThrowEvent
+  from ite : BPMN!IntermediateThrowEvent (not thisModule.isMessageThrow(ite))
   to sig : Jaamsim!EntitySignal (
     name <- thisModule.safeStr(ite.name, 'Throw_' + thisModule.safeId(ite)),
     targetSignalThreshold <- thisModule.resolveTemp(thisModule.throwSignalRef(ite), 'sth'),
     newState <- true,
     nextComponent <- thisModule.nextConveyor(ite)
+  )
+}
+rule MessageThrowEvent2Duplicate {
+  from ite : BPMN!IntermediateThrowEvent (thisModule.isMessageThrow(ite))
+  to msgDup : Jaamsim!Duplicate (
+    name <- thisModule.safeStr(ite.name, 'Throw_' + thisModule.safeId(ite)),
+    nextComponent <- thisModule.nextConveyor(ite),
+    targetComponentList <- Sequence{thisModule.msgFlowConveyor(ite)}
+  )
+}
+rule MessageCatchEvent2Combine {
+  from ice : BPMN!IntermediateCatchEvent (thisModule.isMessageCatch(ice))
+  to q : Jaamsim!Queue (
+    name <- 'Queue_' + thisModule.safeId(ice),
+    fifo <- true
+  ),
+  msgQ : Jaamsim!Queue (
+    name <- 'MsgQueue_' + thisModule.safeId(ice),
+    fifo <- true
+  ),
+  comb : Jaamsim!Combine (
+    name <- thisModule.safeStr(ice.name, 'Catch_' + thisModule.safeId(ice)),
+    waitQueueList <- Sequence{q, msgQ},
+    duration <- 0.0,
+    retainAll <- false,
+    match <- 'this.obj.CorrelationId',
+    nextComponent <- thisModule.nextConveyor(ice)
+  )
+}
+unique lazy rule SendTaskDuplicate {
+  from t : BPMN!SendTask
+  to dup : Jaamsim!Duplicate (
+    name <- 'SendDup_' + thisModule.safeId(t),
+    nextComponent <- thisModule.nextConveyor(t),
+    targetComponentList <- Sequence{thisModule.msgFlowConveyor(t)}
+  )
+}
+unique lazy rule ReceiveWaitQueue {
+  from t : BPMN!ReceiveTask
+  to rq : Jaamsim!Queue (
+    name <- 'RecvQueue_' + thisModule.safeId(t),
+    fifo <- true
+  )
+}
+unique lazy rule ReceiveMsgQueue {
+  from t : BPMN!ReceiveTask
+  to mq : Jaamsim!Queue (
+    name <- 'MsgQueue_' + thisModule.safeId(t),
+    fifo <- true
+  )
+}
+unique lazy rule ReceiveCombine {
+  from t : BPMN!ReceiveTask
+  to comb : Jaamsim!Combine (
+    name <- 'RecvSync_' + thisModule.safeId(t),
+    waitQueueList <- Sequence{thisModule.ReceiveWaitQueue(t), thisModule.ReceiveMsgQueue(t)},
+    duration <- 0.0,
+    retainAll <- false,
+    match <- 'this.obj.CorrelationId',
+    nextComponent <- thisModule.resolveTemp(t, 'q')
+  )
+}
+unique lazy rule CorrelationAttr {
+  from d : BPMN!Definitions
+  to attr : Jaamsim!Attribute (
+    name <- 'CorrelationId',
+    initValue <- expr
+  ),
+  expr : Jaamsim!Expression (
+    body <- '0'
+  )
+}
+unique lazy rule StartCorrAssign {
+  from s : BPMN!StartEvent
+  to a : Jaamsim!Assign (
+    name <- 'Corr_' + thisModule.safeId(s),
+    assignments <- Sequence{expr},
+    nextComponent <- thisModule.nextConveyor(s)
+  ),
+  expr : Jaamsim!Expression (
+    body <- 'this.obj.CorrelationId = this.NumberAdded'
   )
 }
 rule IntermediateCatchEvent2EntityDelay {

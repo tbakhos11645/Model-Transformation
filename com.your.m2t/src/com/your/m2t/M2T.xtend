@@ -166,6 +166,9 @@ class M2T {
           reference(text, e, "nextComponent", "NextComponent")
           emitRefList(text, e, "waitQueueList", "WaitQueueList")
           duration(text, e, "duration", "ServiceTime", name)
+          val m = value(e, "match")
+          if (m instanceof String && !(m as String).trim.empty)
+            line(text, name, "Match", quote((m as String).trim))
           line(text, name, "RetainAll", bool(value(e, "retainAll")))
         }
         case "Assemble": {
@@ -247,7 +250,9 @@ class M2T {
           val prio = value(e, "priority")
           if (prio instanceof String && !(prio as String).trim.empty)
             line(text, name, "Priority", quote((prio as String).trim))
-          optional(text, e, "match", "Match")
+          val qMatch = value(e, "match")
+          if (qMatch instanceof String && !(qMatch as String).trim.empty)
+            line(text, name, "Match", quote((qMatch as String).trim))
           // Emit false too: eIsSet cannot distinguish an explicit default-valued false.
           line(text, name, "FIFO", bool(value(e, "fifo")))
           if (value(e, "renegeTimeDistribution") !== null)
@@ -638,9 +643,6 @@ class M2T {
     val items = value(e, feature) as List<?>
     if (items !== null) items.forEach[refName(it)]
   }
-  private def void optional(StringBuilder text, EObject e, String feature, String keyword) {
-    if (isSet(e, feature)) line(text, nameMap.get(e), keyword, value(e, feature))
-  }
   private def String refName(Object ref) {
     val name = nameMap.get(ref)
     if (name === null) throw new IllegalArgumentException("Reference has no exported declaration: " + ref)
@@ -850,6 +852,8 @@ class M2T {
         if (rDist !== null) refName(rDist)
         val prio = value(e, "priority")
         if (prio instanceof String && !(prio as String).trim.empty) quote((prio as String).trim)
+        val qMatch = value(e, "match")
+        if (qMatch instanceof String && !(qMatch as String).trim.empty) quote((qMatch as String).trim)
         val rCond = value(e, "renegeCondition")
         if (rCond instanceof String && !(rCond as String).trim.empty) quote((rCond as String).trim)
       }
@@ -876,6 +880,8 @@ class M2T {
         if (wq === null || wq.size < 2) throw new IllegalArgumentException("Combine requires at least 2 WaitQueues")
         wq.forEach[refName(it)]
         number(e, "duration")
+        val m = value(e, "match")
+        if (m instanceof String && !(m as String).trim.empty) quote((m as String).trim)
       }
       case "Assemble": {
         refName(value(e, "nextComponent"))
@@ -884,6 +890,8 @@ class M2T {
         if (wq === null || wq.size < 2) throw new IllegalArgumentException("Assemble requires at least 2 WaitQueues")
         wq.forEach[refName(it)]
         number(e, "duration")
+        val m = value(e, "match")
+        if (m instanceof String && !(m as String).trim.empty) quote((m as String).trim)
       }
       case "EntitySignal": {
         refName(value(e, "nextComponent"))
