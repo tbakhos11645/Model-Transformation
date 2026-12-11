@@ -19,7 +19,15 @@ docs/                  BUILD_REPRODUCIBILITY.md and historical notes in docs/arc
 build/                 Locked Windows toolchain manifest (toolchain.lock.json)
 ```
 
-## Quick Start (CLI)
+## Quick Start (Web Studio & CLI)
+
+### 0. Launch the Web Studio (Recommended)
+Start the local browser GUI to write scenarios in prose, handle interactive clarifications, edit/validate JSON IR, generate `process.xmi` and `scenario.bpsim.xml`, transform to JaamSim `.xmi`/`.cfg`, and inspect every generated file and KPI report:
+
+```powershell
+Copy-Item .env.example .env   # Fill in OPENROUTER_API_KEY and optional OPENROUTER_MODEL (never committed)
+python frontend/gui_server.py
+```
 
 ### 1. Compile Xtend, Java & Run Integration Suite
 Auto-discovers plugins from `--plugins-dir`, `ECLIPSE_PLUGINS_DIR`, `.build/toolchain/plugins`, or `~/.p2/pool/plugins` and compiles everything cleanly into `.build/`:

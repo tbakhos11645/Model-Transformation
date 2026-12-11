@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BPMN / BPSim -&gt; JaamSim Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">M2M</div>
+      <div>
+        <h1>BPMN / BPSim &rarr; JaamSim Studio</h1>
+        <p class="subtitle">Prose &rarr; JSON IR &rarr; BPMN XMI &amp; BPSim XML &rarr; JaamSim CFG &amp; KPIs</p>
+      </div>
+    </div>
+
+    <nav class="stepper" aria-label="Pipeline progress">
+      <div class="step" data-step="1"><span class="step-num">1</span>Prose</div>
+      <div class="step-sep">&rsaquo;</div>
+      <div class="step" data-step="2"><span class="step-num">2</span>JSON IR</div>
+      <div class="step-sep">&rsaquo;</div>
+      <div class="step" data-step="3"><span class="step-num">3</span>BPMN &amp; BPSim</div>
+      <div class="step-sep">&rsaquo;</div>
+      <div class="step" data-step="4"><span class="step-num">4</span>JaamSim &amp; KPIs</div>
+    </nav>
+
+    <div class="topbar-controls">
+      <span id="key-badge" class="pill pill-muted">Checking OpenRouter...</span>
+      <button id="btn-check-key" class="btn btn-secondary btn-sm" type="button">Check Key</button>
+      <label class="runs-picker">
+        <span>Past Runs</span>
+        <select id="runs-select">
+          <option value="">-- Current / None --</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane pane-left">
+      <article class="card">
+        <div class="card-header">
+          <h2>1. Initial Scenario in Prose</h2>
+          <div class="card-header-actions">
+            <select id="preset-select" title="Load a sample scenario">
+              <option value="">Load example preset...</option>
+            </select>
+          </div>
+        </div>
+        <textarea id="prose-input" rows="7" placeholder="Describe the process flow, arrival schedule, activity durations, decisions, resources, pools/lanes, timeouts, and stop duration..."></textarea>
+
+        <div class="form-row">
+          <label>
+            <span>OpenRouter Model</span>
+            <input id="model-input" type="text" placeholder="e.g. deepseek/deepseek-v4.1-flash">
+          </label>
+          <label class="compact">
+            <span>Profile</span>
+            <select id="profile-select">
+              <option value="full" selected>Full (Slices 1-5)</option>
+              <option value="baseline">Baseline</option>
+            </select>
+          </label>
+          <label class="compact">
+            <span>Retries</span>
+            <input id="retries-input" type="number" min="0" max="5" value="1">
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-propose" class="btn btn-primary" type="button">Propose JSON</button>
+          <button id="btn-run-e2e" class="btn btn-accent" type="button" title="Ctrl+Enter in prose runs Prose -> BPMN/BPSim -> JaamSim">Run End-to-End</button>
+          <button id="btn-new-run" class="btn btn-ghost" type="button">Clear / New Run</button>
+        </div>
+      </article>
+
+      <article id="clarify-card" class="card card-warn hidden">
+        <div class="card-header">
+          <h2 id="clarify-title">Clarification Needed</h2>
+          <span id="clarify-badge" class="pill pill-warn">Blocked</span>
+        </div>
+        <ul id="clarify-issues" class="issue-list"></ul>
+        <div id="clarify-answer-box">
+          <textarea id="clarify-input" rows="3" placeholder="Provide the missing details requested above..."></textarea>
+          <div class="btn-row">
+            <button id="btn-clarify" class="btn btn-primary" type="button">Send Clarification</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>2. Review JSON IR &rarr; BPMN &amp; BPSim</h2>
+          <span id="validation-badge" class="pill pill-muted">Not validated</span>
+        </div>
+        <textarea id="json-input" class="code-editor" rows="10" spellcheck="false" placeholder='Proposed JSON IR appears here (or load "Manufacturing Reviewed JSON" directly)...'></textarea>
+        <div id="validation-msg" class="inline-note hidden"></div>
+
+        <div class="form-row">
+          <label class="compact">
+            <span>Seed</span>
+            <input id="seed-input" type="number" min="0" max="2147483647" value="1">
+          </label>
+          <label class="compact">
+            <span>Replications</span>
+            <input id="rep-input" type="number" min="1" max="1000" value="1">
+          </label>
+          <label>
+            <span>Run Label (optional)</span>
+            <input id="run-name-input" type="text" placeholder="e.g. clinic-triage">
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-format-json" class="btn btn-secondary" type="button">Format JSON</button>
+          <button id="btn-validate" class="btn btn-secondary" type="button">Validate</button>
+          <button id="btn-export" class="btn btn-primary" type="button">Generate BPMN &amp; BPSim</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>3. Transform to JaamSim &amp; Inspect</h2>
+          <span id="jaamsim-badge" class="pill pill-muted">Checking JaamSim...</span>
+        </div>
+
+        <div class="form-row">
+          <label class="compact">
+            <span>Fallback Duration (s)</span>
+            <input id="duration-input" type="number" min="1" value="3600">
+          </label>
+          <label class="checkbox-label">
+            <input id="run-sim-checkbox" type="checkbox" checked>
+            <span>Run headless JaamSim &amp; extract KPIs</span>
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-transform" class="btn btn-primary" type="button">Transform to JaamSim</button>
+          <button id="btn-open-jaamsim" class="btn btn-secondary" type="button" disabled>Open in JaamSim GUI</button>
+        </div>
+      </article>
+    </section>
+
+    <section class="pane pane-right">
+      <div id="kpi-panel" class="card kpi-panel hidden">
+        <div class="card-header">
+          <h2>Simulation KPIs</h2>
+          <span id="kpi-meta" class="muted-text"></span>
+        </div>
+        <div id="kpi-cards" class="kpi-grid"></div>
+      </div>
+
+      <div class="card inspector-card">
+        <div class="inspector-header">
+          <div>
+            <h2>Generated Files Inspector</h2>
+            <span id="active-run-label" class="muted-text">No active run yet</span>
+          </div>
+          <div class="inspector-actions">
+            <input id="file-search-input" class="search-input" type="search" placeholder="Search in file..." disabled>
+            <span id="search-count" class="muted-text"></span>
+            <button id="btn-wrap" class="btn btn-ghost btn-sm" type="button" title="Toggle line wrapping">Wrap: Off</button>
+            <button id="btn-copy-file" class="btn btn-secondary btn-sm" type="button" disabled>Copy</button>
+            <a id="btn-download-file" class="btn btn-secondary btn-sm disabled" href="#" download>Download</a>
+          </div>
+        </div>
+
+        <div id="file-tabs" class="file-tabs" role="tablist">
+          <span class="empty-tabs">Run any step on the left (or select a past run) to inspect BPMN XMI, BPSim XML, JaamSim XMI, CFG, and KPIs.</span>
+        </div>
+
+        <div id="file-meta-bar" class="file-meta-bar hidden">
+          <span id="file-path-display" class="mono"></span>
+          <span id="file-stats-display"></span>
+        </div>
+
+        <div id="code-viewer" class="code-viewer">
+          <div class="empty-viewer">
+            <h3>Ready to transform prose into simulation models</h3>
+            <p>Pick a preset on the left (or write your own scenario), then click <strong>Propose JSON</strong>, <strong>Run End-to-End</strong>, or load the bundled JSON IR to generate and inspect every file here.</p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="status-bar" id="status-bar">
+        <span id="status-dot" class="dot dot-idle"></span>
+        <span id="status-text">Ready.</span>
+      </footer>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

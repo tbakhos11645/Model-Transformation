@@ -87,17 +87,19 @@ def main():
     build_dir = REPO_ROOT / ".build"
 
     if a.text is not None:
-        json_path = Path(str(out_prefix) + ".reviewed.json")
+        proposal_dir = Path(str(out_prefix) + ".proposal")
+        if proposal_dir.exists():
+            shutil.rmtree(proposal_dir)
         propose(
             a.text,
             a.model,
-            json_path,
+            proposal_dir,
             profile=a.profile,
             response_format=a.response_format,
             max_retries=a.max_retries,
             env_file=a.env_file,
         )
-        spec = parse(json_path.read_text(encoding="utf-8"))
+        spec = parse((proposal_dir / "proposed.json").read_text(encoding="utf-8"))
         bpmn_xmi, bpsim_xml, scenario_id = _compile_spec_to_inputs(spec, out_prefix, a)
     elif a.json is not None:
         spec = parse(a.json.read_text(encoding="utf-8"))
