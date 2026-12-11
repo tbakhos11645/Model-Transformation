@@ -11,8 +11,8 @@ from schema import BASELINE_JSON_SCHEMA, JSON_SCHEMA, parse, require, validate
 CONTRACTS_DIR = Path(__file__).resolve().parent
 DEFAULT_ENV_PATHS = (CONTRACTS_DIR.parent / ".env", CONTRACTS_DIR / ".env")
 CONTRACT_FILES = {
-    "full": CONTRACTS_DIR / "contract.txt",
-    "baseline": CONTRACTS_DIR / "contract_baseline.txt",
+    "full": CONTRACTS_DIR / "prompts" / "contract.txt",
+    "baseline": CONTRACTS_DIR / "prompts" / "contract_baseline.txt",
 }
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_AUTH_URL = "https://openrouter.ai/api/v1/auth/key"

@@ -28,6 +28,7 @@ Invoke-JavaTool 'java' @('-cp', $classpath, 'org.eclipse.xtend.core.compiler.bat
     '-d', (Join-Path $build 'xtend-gen'), '-cp', $classpath, (Join-Path $repoRoot 'com.your.m2t/src'))
 $sources = @(Get-ChildItem (Join-Path $build 'xtend-gen') -Recurse -Filter '*.java' | Sort-Object FullName | ForEach-Object FullName)
 $sources += @(Get-ChildItem (Join-Path $repoRoot 'com.yourorg.main/src') -Recurse -Filter '*.java' | Sort-Object FullName | ForEach-Object FullName)
+$sources += @(Get-ChildItem (Join-Path $repoRoot 'tests/java') -Recurse -Filter '*.java' | Sort-Object FullName | ForEach-Object FullName)
 $sources += Join-Path $repoRoot 'tests/TransformationSmokeTest.java'
 $sources += Join-Path $repoRoot 'tests/GenerateBpsim.java'
 Invoke-JavaTool 'java' (@('-cp', $classpath, 'org.eclipse.jdt.internal.compiler.batch.Main', '-17', '-encoding', 'UTF-8', '-cp', $classpath, '-d', $build) + $sources)

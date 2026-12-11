@@ -1,5 +1,7 @@
 .build/
 com.yourorg.atl/Rules/*.emftvm
+com.yourorg.atl/Rules/*.asm
+com.yourorg.main/out/
 **/bin/
 **/xtend-gen/
 *.class

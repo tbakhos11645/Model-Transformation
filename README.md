@@ -1,8 +1,78 @@
-# Model Transformation
+# BPMN + BPSim -> JaamSim Model Transformation
 
-Transforms the supported BPMN XMI subset to JaamSim XMI and a runnable JaamSim CFG using ATL EMFTVM and Xtend.
+End-to-end model transformation pipeline that turns natural-language process descriptions, structured JSON IR, or BPMN 2.0 XMI + BPSim 2.0 XML into Eclipse EMF (`JaamSim`) models, runnable JaamSim `.cfg` simulation models, and extracted headless simulation KPIs.
 
-Builds use the exact dependencies in `build/toolchain.lock.json` and require 64-bit PowerShell 7 on Windows. Extract the matching portable toolchain into `.build/toolchain`, or prepare it once from the existing dependency installation:
+Supported transformation scope spans Slices 1-5: tasks/subtypes, exclusive/parallel gateways, message/signal/timer/conditional events, boundary timeout reneging, 13 BPSim 2.0 probability distributions, resources (`Seize`/`Release`, `ResourcePool`/`ResourceUnit`, `DowntimeEntity`), `EntityProcessor`, `SubProcess` -> `SubModel`, entity attributes & `Assign`, batching (`Pack`/`Unpack`/`AddTo`/`RemoveFrom`/`Assemble`), observability (`Statistics`, `ExpressionStatistics`, `EntityLogger`, `ExpressionLogger`, `CustomOutputList`), multi-pool `Collaboration` with `MessageFlow` correlation, `Lane` swimlane backdrops/headers, and live GUI KPI HUD panels.
+
+## Repository Layout
+
+```text
+com.yourorg.models/    Ecore metamodels (BPMN, JaamSim, BPSim), XSD, generated Java, Sirius .aird
+com.yourorg.atl/       ATL EMFTVM transformation rules (Rules/Rules.atl) + compiled .emftvm
+com.your.m2t/          Modular Xtend M2T code generator (M2T, LayoutEngine, GuiEmitter, DistributionEmitter, ModelValidator, CfgHelpers)
+com.yourorg.main/      Java EMF/ATL runner, BpmnPreflight validator, BpsimInput loader, Eclipse RCP launch configs & sample_in/
+frontend/              Optional OpenRouter Text -> JSON IR -> BPMN/BPSim compiler (prompts/ and examples/)
+scripts/               Local build/pipeline runners (build_local.py, run_pipeline.py, verify-jaamsim.py, jaamsim_kpi.py, PowerShell verification)
+tests/                 Java slice integration suite (tests/java/ + TransformationSmokeTest.java), tests/python/, tests/fixtures/
+catalogs/              Reference BPMN/BPSim/JaamSim mapping catalogs and metamodel diagram
+docs/                  BUILD_REPRODUCIBILITY.md and historical notes in docs/archive/
+build/                 Locked Windows toolchain manifest (toolchain.lock.json)
+```
+
+## Quick Start (CLI)
+
+### 1. Compile Xtend, Java & Run Integration Suite
+Auto-discovers plugins from `--plugins-dir`, `ECLIPSE_PLUGINS_DIR`, `.build/toolchain/plugins`, or `~/.p2/pool/plugins` and compiles everything cleanly into `.build/`:
+
+```powershell
+python scripts/build_local.py
+```
+
+Add headless JaamSim CFG verification and behavioral KPI checks:
+
+```powershell
+python scripts/build_local.py --jaamsim "C:\Users\antoi\Desktop\JaamSim2025-10.exe" --kpi-suite
+```
+
+### 2. Run the Full Pipeline in One Command
+From **JSON IR** -> BPMN/BPSim -> ATL/M2T -> JaamSim headless KPIs:
+
+```powershell
+python scripts/run_pipeline.py --json frontend/examples/manufacturing.reviewed.json --out .build/demo --jaamsim "C:\Users\antoi\Desktop\JaamSim2025-10.exe"
+```
+
+From **natural language text** via OpenRouter (`DEEPSEEK` / any OpenRouter model):
+
+```powershell
+Copy-Item .env.example .env   # Fill in OPENROUTER_API_KEY and optional OPENROUTER_MODEL (never committed)
+python scripts/run_pipeline.py --text my_process.txt --out .build/text-run --jaamsim "C:\Users\antoi\Desktop\JaamSim2025-10.exe"
+```
+
+From **existing BPMN XMI (+ optional BPSim XML)**:
+
+```powershell
+python scripts/run_pipeline.py --xmi tests/fixtures/manufacturing.xmi --bpsim tests/fixtures/manufacturing.bpsim.xml --scenario manufacturing --out .build/mfg
+```
+
+Pass `--no-sim` to generate `.jaamsim.xmi` and `.cfg` without executing JaamSim, or `--kpi-json path.json` to dump structured KPI metrics.
+
+### 3. OpenRouter Frontend Subcommands
+Verify API key configuration (`GET /api/v1/auth/key`), propose JSON IR interactively/single-shot, validate JSON, or compile BPMN/BPSim separately:
+
+```powershell
+python frontend/process_input.py check-key
+python frontend/process_input.py propose process.txt --out proposal.json
+python frontend/process_input.py validate proposal.json
+python frontend/process_input.py export proposal.json --out .build/exported --seed 1 --replications 3
+```
+
+Never commit `.env` or put real API keys in `.env.example`.
+
+## Eclipse IDE & Reproducible Locked Toolchain
+
+All Eclipse PDE/OSGi project metadata (`.project`, `.classpath`, `META-INF/MANIFEST.MF`, `plugin.xml`, `RunnerApplication.java`, `RunXtend.java`, and `com.yourorg.main/*.launch`) remain intact for Eclipse IDE workflows.
+
+Reproducing the bit-for-bit verified Windows build uses `build/toolchain.lock.json` under 64-bit PowerShell 7:
 
 ```powershell
 ./scripts/prepare-toolchain.ps1 -JaamSimSourceDirectory C:/path/to/jaamsim
@@ -11,52 +81,13 @@ Builds use the exact dependencies in `build/toolchain.lock.json` and require 64-
 ./scripts/verify-reproducibility.ps1 -Native
 ```
 
-The preparation script accepts `-PluginDirectory`; it copies only exact hash-matching files. Once prepared, builds do not use the installed Eclipse, `.p2` pool or system Java. Pass `-ToolchainDirectory C:/path/to/toolchain` to use a kit outside the checkout. Omit `-Native` to skip native JaamSim tests. The reproducibility check requires Git and compares outputs from two isolated source-only copies. See [BUILD_REPRODUCIBILITY.md](BUILD_REPRODUCIBILITY.md) for setup, verification evidence and limitations. These commands replace the older verification-script parameters shown in historical test reports.
+See [docs/BUILD_REPRODUCIBILITY.md](docs/BUILD_REPRODUCIBILITY.md) for toolchain lockfile details.
 
-Launch `com.yourorg.main.Main` or the Eclipse `RunnerApplication` with:
+## Tests
 
-```text
-"com.yourorg.main/sample_in/Ex1_BPMN.xmi" "com.yourorg.main/out/sample" "C:/path/to/Model Transformation" "3600"
+```powershell
+python scripts/build_local.py                                            # Xtend + Java + 2,466 assertions
+python scripts/verify-jaamsim.py --build-dir .build                      # Headless JaamSim execution across generated CFGs
+python scripts/jaamsim_kpi.py --verify-suite --build-dir .build          # Quantitative KPI behavioral assertions
+python -m unittest discover -s tests/python -v                           # Frontend + KPI parser Python unit tests
 ```
-
-The arguments specify input XMI, output prefix, repository root and simulation run duration in seconds. Compile `Rules.atl` using the EMFTVM compiler before running. The runtime rejects a missing or stale `Rules.emftvm`.
-
-Supported execution covers none/timer starts, timed tasks and supported task subclasses, exclusive split/merge gateways and none ends. Unsupported execution features fail with diagnostics.
-
-See [PATCH_LIST.md](PATCH_LIST.md) for the exact changes, custom timing/expression attributes, validation results, build instructions and remaining scope.
-
-For BPSim, append a separate scenario XML file and scenario ID. For example:
-
-```text
-"com.yourorg.main/sample_in/second-bpsim-test.xmi" ".build/second-bpsim-test" "C:/path/to/Model Transformation" "60" "com.yourorg.main/sample_in/second-bpsim-test.bpsim.xml" "congested"
-```
-
-BPSim mode supports constant task processing, arrival intervals/counts, and scenario Duration/Warmup. A supplied scenario Duration takes precedence over the command-line duration; otherwise that argument is the total duration. Warmup is included in that total. The `congested` scenario runs for 30 seconds despite the 60-second fallback. Select `warmed` to exclude the first nine seconds from statistics while keeping the same 30-second total.
-
-BPSim mode also supports unconditional XOR merges/pass-throughs with exactly one outgoing flow. Each incoming entity proceeds independently. For exclusive splits, BPSim mode supports constant routing probabilities on all outgoing sequence flows: use a dimensionless `ControlParameters/Probability` for each flow, with weights in [0, 1] summing to 1. Probability routing cannot be combined with BPMN conditions, a default flow, or a legacy `Choice` expression on the same split, and export preserves the association with each destination even when the flow order changes. Conditional BPSim routing, other distributions, and resource behavior remain unsupported. See [fourth bpsim test.md](fourth%20bpsim%20test.md) for the ATL contract and topology checks, and [second bpsim test.md](second%20bpsim%20test.md) for measured FIFO/waiting-time results.
-
-The first BPSim arrival occurs one InterTriggerTimer interval after simulation time zero. The manufacturing fixture in `tests/fixtures/` therefore generates its first arrival at 600 s and its last at 60000 s.
-
-BPSim ScenarioParameters now accepts `seed` and `replication`. Main generates one CFG/XMI pair per replication: the first keeps the requested prefix, then `-replication-002`, `-replication-003`, etc. Each uses substream `seed + replicationIndex - 1`; omitted seed/count default to 1. The current batch is listed in `<prefix>.runs.txt` (tab-separated index, seed, absolute CFG path). Main generates files; it does not launch JaamSim. Execute each listed CFG once. Opening the first CFG alone does not run the remaining replications.
-
-Supported seed/substream values are 0..2147483647 with no overflow across the batch; replication count is limited to 1..1000. Old surplus outputs are preserved when reducing count but removed from the current run list. See [third bpsim test.md](third%20bpsim%20test.md) for the per-fix breakdown and replication verification.
-
-## Reviewed process text front end
-
-The optional Python 3.10+ front end separates language extraction from model
-construction. To try extraction with a model that supports JSON output, set
-OPENROUTER_API_KEY in your local environment, then run:
-
-    python frontend/process_input.py propose process.txt --model provider/model --out proposal
-
-Review the proposed JSON against the original text and any clarifications.
-Use the reviewed file (or the bundled manually reviewed example) to create
-the two pipeline inputs:
-
-    python frontend/process_input.py export frontend/manufacturing.reviewed.json --out reviewed-process
-
-Run Main with reviewed-process/process.xmi, the chosen output prefix, the
-repository root, the fallback duration, reviewed-process/scenario.bpsim.xml,
-and scenario ID process. The export command refuses clarification and
-unsupported responses; it never invents missing parameters. Provider access
-is only used by the explicit propose command.
