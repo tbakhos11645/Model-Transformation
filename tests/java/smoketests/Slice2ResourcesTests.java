@@ -45,7 +45,7 @@ public final class Slice2ResourcesTests {
             && seizeCfg.contains("Seize_Assemble NumberOfUnits { 2 1 }") && seizeCfg.contains("Seize_Assemble NextComponent { Assemble_2 }"), "Seize wiring");
         check(seizeCfg.contains("Assemble_2 Duration { 5.0 s }") && seizeCfg.contains("Assemble_2 NextComponent { Release_Assemble }"), "EntityDelay inside Seize/Release");
         check(seizeCfg.contains("Release_Assemble ResourceList { Tech  Tool }") && seizeCfg.contains("Release_Assemble NumberOfUnits { 2 1 }")
-            && seizeCfg.contains("Release_Assemble NextComponent { Conveyor_f2 }"), "Release wiring");
+            && seizeCfg.contains("Release_Assemble NextComponent { End }") && !seizeCfg.contains("Define EntityConveyor"), "Direct Release wiring");
         // Round-trip XMI -> CFG check
         Path rtSeize = work.resolve("rt-seize.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/slice2-seize.jaamsim.xmi")), true), Main.uri(rtSeize));

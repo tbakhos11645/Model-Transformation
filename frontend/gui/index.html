@@ -16,14 +16,14 @@
       </div>
     </div>
 
-    <nav class="stepper" aria-label="Pipeline progress">
-      <div class="step" data-step="1"><span class="step-num">1</span>Prose</div>
+    <nav class="stepper" aria-label="Pipeline progress and file filter">
+      <button class="step" type="button" data-step="1" title="Show Step 1 files (Scenario Prose)"><span class="step-num">1</span>Prose <span class="step-count hidden" id="step-count-1"></span></button>
       <div class="step-sep">&rsaquo;</div>
-      <div class="step" data-step="2"><span class="step-num">2</span>JSON IR</div>
+      <button class="step" type="button" data-step="2" title="Show Step 2 files (Proposed / Validated JSON IR)"><span class="step-num">2</span>JSON IR <span class="step-count hidden" id="step-count-2"></span></button>
       <div class="step-sep">&rsaquo;</div>
-      <div class="step" data-step="3"><span class="step-num">3</span>BPMN &amp; BPSim</div>
+      <button class="step" type="button" data-step="3" title="Show Step 3 files (BPMN process.xmi &amp; BPSim XML)"><span class="step-num">3</span>BPMN &amp; BPSim <span class="step-count hidden" id="step-count-3"></span></button>
       <div class="step-sep">&rsaquo;</div>
-      <div class="step" data-step="4"><span class="step-num">4</span>JaamSim &amp; KPIs</div>
+      <button class="step" type="button" data-step="4" title="Show Step 4 files (JaamSim XMI, CFG &amp; KPIs)"><span class="step-num">4</span>JaamSim &amp; KPIs <span class="step-count hidden" id="step-count-4"></span></button>
     </nav>
 
     <div class="topbar-controls">
@@ -148,7 +148,10 @@
       <div id="kpi-panel" class="card kpi-panel hidden">
         <div class="card-header">
           <h2>Simulation KPIs</h2>
-          <span id="kpi-meta" class="muted-text"></span>
+          <div class="card-header-actions">
+            <span id="kpi-meta" class="muted-text"></span>
+            <button id="btn-toggle-kpis" class="btn btn-ghost btn-sm" type="button">Hide KPIs</button>
+          </div>
         </div>
         <div id="kpi-cards" class="kpi-grid"></div>
       </div>
@@ -166,6 +169,14 @@
             <button id="btn-copy-file" class="btn btn-secondary btn-sm" type="button" disabled>Copy</button>
             <a id="btn-download-file" class="btn btn-secondary btn-sm disabled" href="#" download>Download</a>
           </div>
+        </div>
+
+        <div id="step-filter-bar" class="step-filter-bar" role="group" aria-label="Filter generated files by step">
+          <button class="step-filter-btn active" type="button" data-view="all">All Files</button>
+          <button class="step-filter-btn" type="button" data-view="1">1. Prose</button>
+          <button class="step-filter-btn" type="button" data-view="2">2. JSON IR</button>
+          <button class="step-filter-btn" type="button" data-view="3">3. BPMN &amp; BPSim</button>
+          <button class="step-filter-btn" type="button" data-view="4">4. JaamSim &amp; KPIs</button>
         </div>
 
         <div id="file-tabs" class="file-tabs" role="tablist">

@@ -11,18 +11,16 @@ public final class FirstBpsimObserver {
  final List<Double> arrivals=new ArrayList<>(), completions=new ArrayList<>();
  FirstBpsimObserver(JaamSimModel model){
   this.model=model;
-  verifyPath("Conveyor_ToWork", "Start", "Queue_Work");
-  verifyPath("Conveyor_ToEnd", "Work", "End");
+  verifyDirectLink("Conveyor_ToWork", "Start", "Queue_Work");
+  verifyDirectLink("Conveyor_ToEnd", "Work", "End");
  }
- void verifyPath(String conveyor, String from, String to){
-  DisplayEntity path=(DisplayEntity)model.getNamedEntity(conveyor);
+ void verifyDirectLink(String omittedConveyor, String from, String to){
+  if(model.getNamedEntity(omittedConveyor)!=null)
+   throw new AssertionError("Zero-delay SequenceFlow should omit conveyor: "+omittedConveyor);
   DisplayEntity source=(DisplayEntity)model.getNamedEntity(from), target=(DisplayEntity)model.getNamedEntity(to);
-  var points=path.getPoints();
-  var first=points.get(0); var last=points.get(points.size()-1);
-  var a=source.getPosition(); var b=target.getPosition();
-  if(first.x!=a.x || first.y!=a.y || first.z!=a.z || last.x!=b.x || last.y!=b.y || last.z!=b.z)
-   throw new AssertionError("Disconnected conveyor geometry: "+conveyor);
-  System.out.println("PASS conveyor endpoints: "+from+" -> "+conveyor+" -> "+to);
+  if(source==null || target==null || source.getPosition()==null || target.getPosition()==null)
+   throw new AssertionError("Missing direct flow endpoints: "+from+" -> "+to);
+  System.out.println("PASS direct link (no zero-delay conveyor): "+from+" -> "+to);
  }
  synchronized void sample(){
   double time=model.getSimTime();

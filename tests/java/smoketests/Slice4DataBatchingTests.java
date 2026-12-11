@@ -54,7 +54,8 @@ public final class Slice4DataBatchingTests {
             && dfCfg.contains("Assign_Inspect AttributeAssignmentList { { 'this.obj.Score = this.obj.Score + 1' } }"), "Assign from BPSim Task Property");
         check(dfCfg.contains("Inspect NextComponent { Assign_Inspect }")
             && dfCfg.contains("Assign_Inspect NextComponent { Stats_Inspect }")
-            && dfCfg.contains("Stats_Inspect NextComponent { Conveyor_f2 }"), "Post-task Assign -> Statistics -> Conveyor chain");
+            && dfCfg.contains("Stats_Inspect NextComponent { End }")
+            && !dfCfg.contains("Define EntityConveyor"), "Post-task Assign -> Statistics -> End chain");
         check(dfCfg.contains("Define Statistics { Stats_Inspect }")
             && dfCfg.contains("Stats_Inspect UnitType { TimeUnit }")
             && dfCfg.contains("Stats_Inspect SampleValue { 'this.obj.TotalTime' }"), "Statistics from ResultRequest");
@@ -104,6 +105,7 @@ public final class Slice4DataBatchingTests {
         Fixture af = linear("slice4-artifacts", "Task");
         EObject aTask = objects(af.r, "Task").get(0);
         EObject aFlow1 = objects(af.r, "SequenceFlow").get(0);
+        set(aFlow1, "TravelTime", 2.0);
         EObject coM = create(af.p, "BpsimMetric");
         set(coM, "name", "ScaledTime"); set(coM, "kind", "CUSTOM_OUTPUT"); set(coM, "unit", "TIME"); set(coM, "expression", "this.TotalTime * 2");
         EObject esM = create(af.p, "BpsimMetric");
@@ -140,7 +142,7 @@ public final class Slice4DataBatchingTests {
         check(afCfg.contains("KPI_Log Interval { 10.0 s }") && afCfg.contains("KPI_Log IncludeInitialization { TRUE }")
             && afCfg.contains("KPI_Log ValueTraceList { { '[Queue_Work].QueueLength' } { '[Work].Utilisation' } }"), "ExpressionLogger with interval and multiple traces");
         check(afCfg.contains("Define Text { Note_note1 }") && afCfg.contains("Note_note1 Format { 'Main machining step' }"), "TextAnnotation mapped to Text");
-        check(afCfg.contains("Define Group { WorkCell }") && afCfg.contains("WorkCell List { Work  Conveyor_toWork }"), "Group mapped with member list");
+        check(afCfg.contains("Define Group { WorkCell }") && afCfg.contains("WorkCell List { Work  Conveyor_toWork }") && !afCfg.contains("Conveyor_toEnd"), "Group mapped with member list");
         check(!afCfg.contains("WorkCell Position"), "Group must not emit Position");
         Path rtAf = work.resolve("rt-artifacts.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/slice4-artifacts.jaamsim.xmi")), true), Main.uri(rtAf));

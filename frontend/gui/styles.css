@@ -87,14 +87,24 @@ body {
 }
 
 .step {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 6px;
   color: var(--muted);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid transparent;
+  font-family: var(--sans);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.step:hover:not(:disabled) {
+  color: var(--text);
+  border-color: #4b6182;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .step.done {
@@ -107,6 +117,20 @@ body {
   color: #bfdbfe;
   border-color: rgba(59, 130, 246, 0.5);
   background: rgba(59, 130, 246, 0.15);
+}
+
+.step.viewing {
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+}
+
+.step-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .step-num {
@@ -389,10 +413,19 @@ textarea {
 }
 
 /* KPI Panel */
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .kpi-card {
@@ -424,7 +457,35 @@ textarea {
 /* Inspector */
 .inspector-card {
   flex: 1;
-  min-height: 0;
+  min-height: 280px;
+}
+
+.step-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.step-filter-btn {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.step-filter-btn:hover {
+  color: var(--text);
+  border-color: #4b6182;
+}
+
+.step-filter-btn.active {
+  background: rgba(59, 130, 246, 0.22);
+  color: #dbeafe;
+  border-color: var(--primary);
 }
 
 .inspector-header {

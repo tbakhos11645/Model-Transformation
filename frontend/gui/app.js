@@ -1,10 +1,29 @@
 "use strict";
 
+const STEP_CATEGORIES = {
+  1: new Set(["input"]),
+  2: new Set(["ir", "meta"]),
+  3: new Set(["bpmn", "bpsim"]),
+  4: new Set(["jaamsim", "cfg", "kpi"]),
+};
+
+const STEP_PREFERRED_ORDER = {
+  all: ["model.cfg", "process.xmi", "scenario.bpsim.xml", "accepted.json", "proposed.json", "prose.txt"],
+  1: ["prose.txt"],
+  2: ["accepted.json", "proposed.json", "metadata.json", "session.json"],
+  3: ["process.xmi", "scenario.bpsim.xml"],
+  4: ["model.cfg", "model.jaamsim.xmi", "kpi_report.txt", "kpis.json", "model.runs.txt"],
+};
+
 const state = {
   runId: null,
   files: [],
   activeFile: null,
   activeContent: "",
+  viewStep: "all",
+  completedStage: 1,
+  kpiData: null,
+  kpisCollapsed: false,
   presets: [],
   manufacturingJson: "",
   jaamsimAvailable: false,
@@ -40,12 +59,40 @@ function setBusy(busy) {
 }
 
 function updateStepper(stage) {
+  state.completedStage = stage;
   document.querySelectorAll(".step").forEach((el) => {
     const num = Number(el.dataset.step);
     el.classList.remove("done", "active");
     if (num < stage) el.classList.add("done");
     else if (num === stage) el.classList.add("active");
+    el.classList.toggle("viewing", String(num) === state.viewStep);
   });
+}
+
+function filesForStep(stepKey, files = state.files) {
+  if (stepKey === "all") return files;
+  const cats = STEP_CATEGORIES[stepKey];
+  return cats ? files.filter((f) => cats.has(f.category)) : files;
+}
+
+function updateStepBadges() {
+  for (const k of ["1", "2", "3", "4"]) {
+    const cnt = filesForStep(k).length;
+    const badge = $(`step-count-${k}`);
+    if (badge) {
+      badge.textContent = String(cnt);
+      badge.classList.toggle("hidden", cnt === 0);
+    }
+  }
+}
+
+function syncKpiVisibility() {
+  const panel = $("kpi-panel");
+  const hasKpis = Boolean(state.kpiData && state.kpiData.primary);
+  const showForStep = state.viewStep === "all" || state.viewStep === "4";
+  panel.classList.toggle("hidden", !(hasKpis && showForStep));
+  $("kpi-cards").classList.toggle("hidden", state.kpisCollapsed);
+  $("btn-toggle-kpis").textContent = state.kpisCollapsed ? "Show KPIs" : "Hide KPIs";
 }
 
 async function api(path, options = {}) {
@@ -173,7 +220,7 @@ function showClarificationCard(status, issues) {
   $("clarify-answer-box").classList.toggle("hidden", status !== "needs_clarification");
 }
 
-function applyProposalResult(res) {
+async function applyProposalResult(res) {
   state.runId = res.run_id;
   if (res.raw_json) {
     $("json-input").value = res.raw_json;
@@ -190,18 +237,18 @@ function applyProposalResult(res) {
     });
     showClarificationCard(res.status, res.issues || []);
   }
-  setRunFiles(res.run_id, res.files || [], "proposed.json");
+  await setRunFiles(res.run_id, res.files || [], "proposed.json", "2");
 }
 
 function renderKpis(kpiData) {
-  const panel = $("kpi-panel");
+  state.kpiData = kpiData && kpiData.primary ? kpiData : null;
   const grid = $("kpi-cards");
-  if (!kpiData || !kpiData.primary) {
-    panel.classList.add("hidden");
+  if (!state.kpiData) {
     grid.innerHTML = "";
+    syncKpiVisibility();
     return;
   }
-  const k = kpiData.primary;
+  const k = state.kpiData.primary;
   const runNames = Object.keys(kpiData.runs || {});
   $("kpi-meta").textContent = runNames.length > 1
     ? `${runNames.length} replications (showing ${runNames[0]})`
@@ -257,7 +304,7 @@ function renderKpis(kpiData) {
       <div class="kpi-sub">${escapeHtml(c.sub)}</div>
     </div>
   `).join("");
-  panel.classList.remove("hidden");
+  syncKpiVisibility();
 }
 
 function highlightLine(line, filename, searchTerm) {
@@ -365,23 +412,45 @@ async function openFileTab(filename) {
   renderCodeViewer();
 }
 
-async function setRunFiles(runId, files, preferredName = null) {
-  state.runId = runId;
-  state.files = files;
-  $("active-run-label").textContent = `Active run: ${runId}`;
+function clearFilePreview(title, message) {
+  state.activeFile = null;
+  state.activeContent = "";
+  $("file-meta-bar").classList.add("hidden");
+  $("file-search-input").disabled = true;
+  $("search-count").textContent = "";
+  $("btn-copy-file").disabled = true;
+  $("btn-download-file").classList.add("disabled");
+  $("code-viewer").innerHTML = `<div class="empty-viewer"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(message)}</p></div>`;
+}
+
+async function selectStepView(stepKey, preferredName = null) {
+  state.viewStep = String(stepKey || "all");
+  document.querySelectorAll(".step").forEach((el) => {
+    el.classList.toggle("viewing", el.dataset.step === state.viewStep);
+  });
+  document.querySelectorAll(".step-filter-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === state.viewStep);
+  });
+  syncKpiVisibility();
 
   const tabs = $("file-tabs");
   tabs.innerHTML = "";
-  const cfgFiles = files.filter((f) => f.name.endsWith(".cfg")).map((f) => f.name);
-  state.cfgFiles = cfgFiles;
-  $("btn-open-jaamsim").disabled = !(state.jaamsimAvailable && cfgFiles.length > 0);
+  const visible = filesForStep(state.viewStep);
 
-  if (!files.length) {
-    tabs.innerHTML = '<span class="empty-tabs">No files in run directory yet.</span>';
+  if (!visible.length) {
+    tabs.innerHTML = state.files.length
+      ? `<span class="empty-tabs">No generated files for Step ${escapeHtml(state.viewStep)} yet.</span>`
+      : '<span class="empty-tabs">Run any step on the left (or select a past run) to inspect BPMN XMI, BPSim XML, JaamSim XMI, CFG, and KPIs.</span>';
+    clearFilePreview(
+      state.files.length ? `No files yet for Step ${state.viewStep}` : "No active run yet",
+      state.files.length
+        ? "Run this step on the left or click All Files above to inspect the files already generated."
+        : "Run any step on the left or choose a past run."
+    );
     return;
   }
 
-  for (const f of files) {
+  for (const f of visible) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "file-tab";
@@ -391,11 +460,30 @@ async function setRunFiles(runId, files, preferredName = null) {
     tabs.appendChild(btn);
   }
 
-  const names = files.map((f) => f.name);
-  const pick = (preferredName && names.includes(preferredName))
-    ? preferredName
-    : (names.includes("process.xmi") ? "process.xmi" : names[0]);
+  const visibleNames = visible.map((f) => f.name);
+  let pick = null;
+  if (preferredName && visibleNames.includes(preferredName)) {
+    pick = preferredName;
+  } else if (state.activeFile && visibleNames.includes(state.activeFile)) {
+    pick = state.activeFile;
+  } else {
+    const order = STEP_PREFERRED_ORDER[state.viewStep] || [];
+    pick = order.find((name) => visibleNames.includes(name)) || visibleNames[0];
+  }
   await openFileTab(pick);
+}
+
+async function setRunFiles(runId, files, preferredName = null, targetView = null) {
+  state.runId = runId;
+  state.files = files;
+  $("active-run-label").textContent = `Active run: ${runId}`;
+
+  const cfgFiles = files.filter((f) => f.name.endsWith(".cfg")).map((f) => f.name);
+  state.cfgFiles = cfgFiles;
+  $("btn-open-jaamsim").disabled = !(state.jaamsimAvailable && cfgFiles.length > 0);
+  updateStepBadges();
+
+  await selectStepView(targetView || state.viewStep || "all", preferredName);
   await refreshRunsList();
 }
 
@@ -415,7 +503,8 @@ async function loadRun(runId) {
     }
   }
   renderKpis(detail.kpis);
-  await setRunFiles(detail.run_id, detail.files || [], detail.files.find((f) => f.name === "model.cfg")?.name || null);
+  const preferred = detail.files.find((f) => f.name === "model.cfg")?.name || null;
+  await setRunFiles(detail.run_id, detail.files || [], preferred, "all");
   const hasCfg = detail.files.some((f) => f.name === "model.cfg");
   const hasBpmn = detail.files.some((f) => f.name === "process.xmi");
   updateStepper(hasCfg ? 4 : hasBpmn ? 3 : 2);
@@ -521,7 +610,7 @@ async function handleExport() {
         replications: Number($("rep-input").value || 1),
       }),
     });
-    await setRunFiles(res.run_id, res.files || [], "process.xmi");
+    await setRunFiles(res.run_id, res.files || [], "process.xmi", "3");
     updateStepper(3);
     showValidationState({ valid: true, status: "ready", summary: res.summary });
     setStatus("ok", `Generated process.xmi & scenario.bpsim.xml in ${res.run_id}.`);
@@ -552,7 +641,7 @@ async function handleTransform() {
     });
     renderKpis(res.kpis);
     const preferred = res.sim_ran ? "model.cfg" : "model.jaamsim.xmi";
-    await setRunFiles(res.run_id, res.files || [], preferred);
+    await setRunFiles(res.run_id, res.files || [], preferred, "4");
     updateStepper(4);
     const simNote = res.sim_ran
       ? `KPIs extracted (${res.cfg_files.length} CFG run(s)).`
@@ -620,8 +709,7 @@ function wireEvents() {
   $("btn-new-run").addEventListener("click", () => {
     state.runId = null;
     state.files = [];
-    state.activeFile = null;
-    state.activeContent = "";
+    state.viewStep = "all";
     $("runs-select").value = "";
     $("json-input").value = "";
     $("clarify-input").value = "";
@@ -630,16 +718,31 @@ function wireEvents() {
     $("validation-badge").textContent = "Not validated";
     showClarificationCard("ok", []);
     renderKpis(null);
-    $("file-tabs").innerHTML = '<span class="empty-tabs">Run any step on the left to inspect generated files.</span>';
-    $("file-meta-bar").classList.add("hidden");
-    $("code-viewer").innerHTML = '<div class="empty-viewer"><h3>Started fresh workspace</h3><p>Enter your scenario in prose and run the pipeline.</p></div>';
+    updateStepBadges();
+    selectStepView("all");
     $("active-run-label").textContent = "No active run yet";
     $("btn-open-jaamsim").disabled = true;
-    $("btn-copy-file").disabled = true;
-    $("btn-download-file").classList.add("disabled");
-    $("file-search-input").disabled = true;
     updateStepper(1);
     setStatus("idle", "Cleared workspace for a new scenario.");
+  });
+
+  document.querySelectorAll(".step[data-step]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const stepKey = el.dataset.step;
+      const nextView = state.viewStep === stepKey ? "all" : stepKey;
+      selectStepView(nextView).catch((e) => setStatus("err", e.message));
+    });
+  });
+
+  document.querySelectorAll(".step-filter-btn[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectStepView(btn.dataset.view).catch((e) => setStatus("err", e.message));
+    });
+  });
+
+  $("btn-toggle-kpis").addEventListener("click", () => {
+    state.kpisCollapsed = !state.kpisCollapsed;
+    syncKpiVisibility();
   });
 
   $("btn-format-json").addEventListener("click", () => {

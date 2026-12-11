@@ -46,12 +46,12 @@ public final class Slice1DistributionsTests {
         String evCfg = ev.run("slice1-events");
         cfgReferences(evCfg);
         check(evCfg.contains("Define EntityDelay { Delay }"), "IntermediateCatchEvent maps to EntityDelay");
-        check(evCfg.contains("Delay Duration { 5.0 s }") && evCfg.contains("Delay NextComponent { Conveyor_f2 }"), "EntityDelay duration and nextComponent");
+        check(evCfg.contains("Delay Duration { 5.0 s }") && evCfg.contains("Delay NextComponent { Queue_Work }"), "EntityDelay duration and nextComponent");
         check(evCfg.contains("Queue_Work Priority { 'this.obj.Urgency' }"), "Queue priority exported");
         check(evCfg.contains("Queue_Work FIFO { FALSE }"), "Queue FIFO override exported");
         check(evCfg.contains("Queue_Work MaxValidLength { 12 }"), "Queue MaxValidLength exported");
-        check(evCfg.contains("Queue_Work RenegeTime { 10.0 s }") && evCfg.contains("Queue_Work RenegeDestination { Conveyor_fRenege }"), "BoundaryEvent maps to Queue reneging");
-        check(evCfg.contains("Conveyor_fRenege NextComponent { EndRenege }"), "Renege conveyor reaches alternate end");
+        check(evCfg.contains("Queue_Work RenegeTime { 10.0 s }") && evCfg.contains("Queue_Work RenegeDestination { EndRenege }"), "BoundaryEvent maps to direct Queue reneging");
+        check(!evCfg.contains("Define EntityConveyor"), "Zero-delay slice1-events omits EntityConveyor");
         check(evCfg.contains("Simulation PrintReport { TRUE }") && evCfg.contains("Simulation ShowLabels { TRUE }")
             && evCfg.contains("Define EntityLabel {") && evCfg.contains("KpiHud_Header"), "GUI window, labels, PrintReport, and KPI HUD emitted");
 
@@ -71,7 +71,7 @@ public final class Slice1DistributionsTests {
         ren.flow(rStart, rWork, "rf1"); ren.flow(rWork, rOk, "rf2"); ren.flow(rBnd, rRen, "rfRen");
         String renCfg = ren.run("slice1-renege");
         cfgReferences(renCfg);
-        check(renCfg.contains("Queue_Work RenegeTime { 3.0 s }") && renCfg.contains("Queue_Work RenegeDestination { Conveyor_rfRen }"), "Renege fixture emits 3s renege trigger");
+        check(renCfg.contains("Queue_Work RenegeTime { 3.0 s }") && renCfg.contains("Queue_Work RenegeDestination { EndRenege }"), "Renege fixture emits 3s renege trigger");
 
         // Reject non-interrupting boundary event and multiple boundary events per task
         set(boundary, "cancelActivity", false);
@@ -138,6 +138,7 @@ public final class Slice1DistributionsTests {
             check(cfg.contains("Start FirstArrivalTime { ArrivalDist_Start }") && cfg.contains("Start InterArrivalTime { ArrivalDist_Start }"), "Stochastic start reuses arrival distribution");
             check(cfg.contains("Hold Duration { DelayDist_Hold }"), "Stochastic IntermediateCatchEvent duration");
             check(cfg.contains("Conveyor_toWork TravelTime { 1.5 s }"), "BPSim TransferTime on SequenceFlow");
+            check(!cfg.contains("Conveyor_toHold") && !cfg.contains("Conveyor_toDone") && !cfg.contains("Conveyor_toBalk"), "Zero-delay SequenceFlows omit conveyors");
             check(cfg.contains("Queue_Work Priority { '2' }") && cfg.contains("Queue_Work RenegeTime { RenegeDist_Balk }"), "BPSim Priority and stochastic renege");
             check(cfg.contains("Work ServiceTime { ServiceDist_Work }"), "Server wired to ServiceDist_Work");
             for (int k = 1; k < tc.length; k++) check(cfg.contains(tc[k]), "Dist case " + i + " missing: " + tc[k]);

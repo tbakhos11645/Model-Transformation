@@ -33,10 +33,10 @@ public final class Slice3ParallelSubModelTests {
         String parCfg = par.run("slice3-parallel");
         cfgReferences(parCfg);
         check(parCfg.contains("Define Duplicate { Split }") && parCfg.contains("Define Combine { Join }"), "ParallelGateway maps to Duplicate and Combine");
-        check(parCfg.contains("Split NextComponent { Conveyor_fToA }") && parCfg.contains("Split TargetComponentList { Conveyor_fToB }"), "Duplicate branch wiring");
-        check(parCfg.contains("Conveyor_fAJoin NextComponent { Queue_Join_fAJoin }") && parCfg.contains("Conveyor_fBJoin NextComponent { Queue_Join_fBJoin }"), "Join incoming conveyors target per-branch JoinQueues");
+        check(parCfg.contains("Split NextComponent { Queue_BranchA }") && parCfg.contains("Split TargetComponentList { Queue_BranchB }"), "Duplicate direct branch wiring");
+        check(parCfg.contains("BranchA NextComponent { Queue_Join_fAJoin }") && parCfg.contains("BranchB NextComponent { Queue_Join_fBJoin }"), "Join incoming branches target per-branch JoinQueues directly");
         check(parCfg.contains("Join WaitQueueList { Queue_Join_fAJoin  Queue_Join_fBJoin }") && parCfg.contains("Join RetainAll { FALSE }")
-            && parCfg.contains("Join ServiceTime { 0.0 s }") && parCfg.contains("Join NextComponent { Conveyor_fEnd }"), "Combine WaitQueueList and wiring");
+            && parCfg.contains("Join ServiceTime { 0.0 s }") && parCfg.contains("Join NextComponent { End }") && !parCfg.contains("Define EntityConveyor"), "Combine WaitQueueList and direct wiring");
         Path rtPar = work.resolve("rt-par.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/slice3-parallel.jaamsim.xmi")), true), Main.uri(rtPar));
         check(Files.readString(rtPar).equals(parCfg), "ParallelGateway round-trip CFG equality");
@@ -107,9 +107,9 @@ public final class Slice3ParallelSubModelTests {
         check(spCfg.contains("Define SubModel { Cell }") && spCfg.contains("Define SubModelStart { Cell.InnerStart }") && spCfg.contains("Define SubModelEnd { Cell.InnerEnd }"), "SubModel and dot-scoped boundary components");
         check(spCfg.contains("Define Server { Cell.InnerWork }") && spCfg.contains("Cell.InnerWork ServiceTime { ServiceDist_InnerWork }"), "BPSim distribution inside SubModel");
         check(spCfg.contains("ServiceDist_InnerWork Position { 0.0 10.0 0.0 m }"), "Distribution placed cleanly in dist row");
-        check(spCfg.contains("Cell.InnerStart NextComponent { Cell.Conveyor_inF1 }") && spCfg.contains("Cell.Conveyor_inF2 NextComponent { Cell.InnerEnd }")
-            && spCfg.contains("Cell NextComponent { Conveyor_topF2 }"), "SubModel entry/exit wiring");
-        check(spCfg.contains("Cell.InnerStart Position { 6.0 -6.0 0.0 m }") && spCfg.contains("Cell.InnerEnd Position { 21.0 -6.0 0.0 m }"), "SubModel children isolated below main flow");
+        check(spCfg.contains("Cell.InnerStart NextComponent { Cell.Queue_InnerWork }") && spCfg.contains("Cell.InnerWork NextComponent { Cell.InnerEnd }")
+            && spCfg.contains("Cell NextComponent { End }") && !spCfg.contains("Define EntityConveyor"), "Direct SubModel entry/exit wiring");
+        check(spCfg.contains("Cell.InnerStart Position { 3.0 -6.0 0.0 m }") && spCfg.contains("Cell.InnerEnd Position { 12.0 -6.0 0.0 m }"), "SubModel children isolated below main flow");
         Path rtSp = work.resolve("rt-submodel.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(spPrefix + ".jaamsim.xmi")), true), Main.uri(rtSp));
         check(Files.readString(rtSp).equals(spCfg), "SubModel round-trip CFG equality");

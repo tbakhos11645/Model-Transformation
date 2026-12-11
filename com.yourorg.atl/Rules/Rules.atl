@@ -248,16 +248,33 @@ helper def: containerComponents(c : OclAny) : Sequence(Jaamsim!ProcessComponent)
     ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and thisModule.isMessageCatch(n))
     ->collect(ice | Sequence{thisModule.resolveTemp(ice, 'msgQ'), thisModule.resolveTemp(ice, 'comb')})->flatten())
   ->union(thisModule.seqFlows(c)
+    ->select(sf | thisModule.needsConveyor(sf))
     ->collect(sf | thisModule.resolveTemp(sf, 'conv'))->flatten())
   ->union(thisModule.seqFlows(c)
     ->select(sf | thisModule.isParallelJoin(sf.targetRef))
     ->collect(sf | thisModule.JoinQueue(sf))->flatten())->asSequence();
-helper def: nextConveyor(fn : OclAny) : Jaamsim!EntityConveyor =
+helper def: hasTravelTime(sf : OclAny) : Boolean =
+  (not sf.travelTimeDistribution.oclIsUndefined())
+  or (not sf.TravelTime.oclIsUndefined() and sf.TravelTime > 0.0);
+helper def: hasDuplicateGatewayTarget(sf : OclAny) : Boolean =
+  not sf.sourceRef.oclIsUndefined() and not sf.targetRef.oclIsUndefined()
+  and (sf.sourceRef.oclIsKindOf(BPMN!ExclusiveGateway) or thisModule.isParallelFork(sf.sourceRef))
+  and not thisModule.isParallelJoin(sf.targetRef)
+  and thisModule.outFlows(sf.sourceRef)->select(other | other.targetRef = sf.targetRef)->size() > 1;
+helper def: needsConveyor(sf : OclAny) : Boolean =
+  thisModule.hasTravelTime(sf) or thisModule.hasDuplicateGatewayTarget(sf);
+helper def: flowRawTarget(sf : OclAny) : Jaamsim!ProcessComponent =
+  if thisModule.isParallelJoin(sf.targetRef) then thisModule.JoinQueue(sf)
+  else thisModule.entryComponent(sf.targetRef) endif;
+helper def: flowTarget(sf : OclAny) : Jaamsim!ProcessComponent =
+  if thisModule.needsConveyor(sf) then thisModule.resolveTemp(sf, 'conv')
+  else thisModule.flowRawTarget(sf) endif;
+helper def: nextFlowTarget(fn : OclAny) : Jaamsim!ProcessComponent =
   if thisModule.outFlows(fn)->isEmpty() then OclUndefined
-  else thisModule.resolveTemp(thisModule.outFlows(fn)->first(), 'conv') endif;
+  else thisModule.flowTarget(thisModule.outFlows(fn)->first()) endif;
 helper def: afterLogger(t : OclAny) : Jaamsim!ProcessComponent =
   if t.oclIsKindOf(BPMN!SendTask) then thisModule.SendTaskDuplicate(t)
-  else thisModule.nextConveyor(t) endif;
+  else thisModule.nextFlowTarget(t) endif;
 helper def: afterStats(t : OclAny) : Jaamsim!ProcessComponent =
   if thisModule.taskLoggerMetric(t).oclIsUndefined() then thisModule.afterLogger(t)
   else thisModule.Metric2EntityLogger(thisModule.taskLoggerMetric(t)) endif;
@@ -267,8 +284,16 @@ helper def: afterAssign(t : OclAny) : Jaamsim!ProcessComponent =
 helper def: afterTaskCore(t : OclAny) : Jaamsim!ProcessComponent =
   if t.assignments->isEmpty() then thisModule.afterAssign(t)
   else thisModule.TaskAssign(t) endif;
+helper def: hasEmittedGroupMembers(g : OclAny) : Boolean =
+  g.groupedElements->exists(fe |
+    not fe.oclIsKindOf(BPMN!SequenceFlow) or thisModule.needsConveyor(fe));
+helper def: resolvedGroupMembers(g : OclAny) : Sequence(Jaamsim!Entity) =
+  g.groupedElements->collect(fe | thisModule.groupMemberComponent(fe))
+    ->reject(m | m.oclIsUndefined())->asSequence();
 helper def: groupMemberComponent(fe : OclAny) : Jaamsim!Entity =
-  if fe.oclIsKindOf(BPMN!SequenceFlow) then thisModule.resolveTemp(fe, 'conv') else
+  if fe.oclIsKindOf(BPMN!SequenceFlow) then
+    (if thisModule.needsConveyor(fe) then thisModule.resolveTemp(fe, 'conv') else OclUndefined endif)
+  else
   if fe.oclIsKindOf(BPMN!Task) then
     if thisModule.isPackTask(fe) then thisModule.resolveTemp(fe, 'pack') else
     if thisModule.isUnpackTask(fe) then thisModule.resolveTemp(fe, 'unpack') else
@@ -301,7 +326,7 @@ rule Definitions2SimulationModel {
       ->union(thisModule.allContainers(d)->collect(c | thisModule.flowNodes(c)
         ->select(n | n.oclIsKindOf(BPMN!IntermediateCatchEvent) and thisModule.isCondCatch(n))
         ->collect(ice | thisModule.resolveTemp(ice, 'eth')))->flatten())->asSequence(),
-    groups <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!Group)))->flatten()
+    groups <- d.processes()->collect(p | p.artifacts->select(a | a.oclIsKindOf(BPMN!Group) and thisModule.hasEmittedGroupMembers(a)))->flatten()
       ->collect(g | thisModule.resolveTemp(g, 'grp'))
       ->union(d.processes()->collect(p | thisModule.allLanes(p))->flatten()
         ->collect(l | thisModule.resolveTemp(l, 'grp')))
@@ -387,11 +412,10 @@ rule Signal2SignalThreshold {
   )
 }
 rule SequenceFlow2EntityConveyor {
-  from sf : BPMN!SequenceFlow
+  from sf : BPMN!SequenceFlow (thisModule.needsConveyor(sf))
   to conv : Jaamsim!EntityConveyor (
     name <- 'Conveyor_' + thisModule.safeId(sf),
-    nextComponent <- if thisModule.isParallelJoin(sf.targetRef) then thisModule.JoinQueue(sf)
-      else thisModule.entryComponent(sf.targetRef) endif,
+    nextComponent <- thisModule.flowRawTarget(sf),
     travelTime <- sf.TravelTime,
     travelTimeDistribution <- if sf.travelTimeDistribution.oclIsUndefined() then OclUndefined
       else thisModule.BpsimDist2JaamsimDist(sf.travelTimeDistribution) endif
@@ -407,7 +431,7 @@ rule StartEvent2EntityGenerator {
     entitiesPerArrival <- s.EntitiesPerArrival,
     maxNumber <- s.MaxNumber,
     nextComponent <- if thisModule.hasMessageSync(thisModule.owningDefinitions(s))
-      then thisModule.StartCorrAssign(s) else thisModule.nextConveyor(s) endif,
+      then thisModule.StartCorrAssign(s) else thisModule.nextFlowTarget(s) endif,
     firstArrivalDistribution <- if not s.firstArrivalDistribution.oclIsUndefined() then
       thisModule.BpsimDist2JaamsimDist(s.firstArrivalDistribution)
       else if s.UseInterArrivalDistForFirst and not s.interArrivalDistribution.oclIsUndefined() then
@@ -422,14 +446,14 @@ rule MessageStartEvent2Delay {
   to msgStart : Jaamsim!EntityDelay (
     name <- thisModule.safeStr(s.name, 'Start_' + thisModule.safeId(s)),
     duration <- 0.0,
-    nextComponent <- thisModule.nextConveyor(s)
+    nextComponent <- thisModule.nextFlowTarget(s)
   )
 }
 rule SubStartEvent2SubModelStart {
   from s : BPMN!StartEvent (s.eContainer().oclIsKindOf(BPMN!SubProcess))
   to subStart : Jaamsim!SubModelStart (
     name <- thisModule.safeStr(s.name, 'SubStart_' + thisModule.safeId(s)),
-    nextComponent <- thisModule.nextConveyor(s)
+    nextComponent <- thisModule.nextFlowTarget(s)
   )
 }
 rule EndEvent2EntitySink {
@@ -483,7 +507,7 @@ rule SubProcess2SubModel {
   from sp : BPMN!SubProcess
   to sub : Jaamsim!SubModel (
     name <- thisModule.safeStr(sp.name, 'SubModel_' + thisModule.safeId(sp)),
-    nextComponent <- thisModule.nextConveyor(sp),
+    nextComponent <- thisModule.nextFlowTarget(sp),
     components <- thisModule.containerComponents(sp)
   )
 }
@@ -495,7 +519,7 @@ rule Task2Server {
     priority <- if t.QueuePriority.oclIsUndefined() then OclUndefined else t.QueuePriority endif,
     maxValidLength <- t.QueueMaxValidLength,
     renegeDestination <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
-      else thisModule.nextConveyor(thisModule.timerBoundary(t)) endif,
+      else thisModule.nextFlowTarget(thisModule.timerBoundary(t)) endif,
     renegeTime <- if thisModule.timerBoundary(t).oclIsUndefined() then 0.0
       else thisModule.timerBoundary(t).RenegeTime endif,
     renegeTimeDistribution <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
@@ -521,7 +545,7 @@ rule Task2SeizeRelease {
     priority <- if t.QueuePriority.oclIsUndefined() then OclUndefined else t.QueuePriority endif,
     maxValidLength <- t.QueueMaxValidLength,
     renegeDestination <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
-      else thisModule.nextConveyor(thisModule.timerBoundary(t)) endif,
+      else thisModule.nextFlowTarget(thisModule.timerBoundary(t)) endif,
     renegeTime <- if thisModule.timerBoundary(t).oclIsUndefined() then 0.0
       else thisModule.timerBoundary(t).RenegeTime endif,
     renegeTimeDistribution <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
@@ -557,7 +581,7 @@ rule Task2EntityProcessor {
     priority <- if t.QueuePriority.oclIsUndefined() then OclUndefined else t.QueuePriority endif,
     maxValidLength <- t.QueueMaxValidLength,
     renegeDestination <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
-      else thisModule.nextConveyor(thisModule.timerBoundary(t)) endif,
+      else thisModule.nextFlowTarget(thisModule.timerBoundary(t)) endif,
     renegeTime <- if thisModule.timerBoundary(t).oclIsUndefined() then 0.0
       else thisModule.timerBoundary(t).RenegeTime endif,
     renegeTimeDistribution <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
@@ -587,7 +611,7 @@ rule Task2Pack {
     priority <- if t.QueuePriority.oclIsUndefined() then OclUndefined else t.QueuePriority endif,
     maxValidLength <- t.QueueMaxValidLength,
     renegeDestination <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
-      else thisModule.nextConveyor(thisModule.timerBoundary(t)) endif,
+      else thisModule.nextFlowTarget(thisModule.timerBoundary(t)) endif,
     renegeTime <- if thisModule.timerBoundary(t).oclIsUndefined() then 0.0
       else thisModule.timerBoundary(t).RenegeTime endif,
     renegeTimeDistribution <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
@@ -616,7 +640,7 @@ rule Task2Unpack {
     priority <- if t.QueuePriority.oclIsUndefined() then OclUndefined else t.QueuePriority endif,
     maxValidLength <- t.QueueMaxValidLength,
     renegeDestination <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
-      else thisModule.nextConveyor(thisModule.timerBoundary(t)) endif,
+      else thisModule.nextFlowTarget(thisModule.timerBoundary(t)) endif,
     renegeTime <- if thisModule.timerBoundary(t).oclIsUndefined() then 0.0
       else thisModule.timerBoundary(t).RenegeTime endif,
     renegeTimeDistribution <- if thisModule.timerBoundary(t).oclIsUndefined() then OclUndefined
@@ -633,10 +657,10 @@ rule Task2Unpack {
   )
 }
 rule Group2Group {
-  from g : BPMN!Group (g.eContainer().oclIsKindOf(BPMN!Process))
+  from g : BPMN!Group (g.eContainer().oclIsKindOf(BPMN!Process) and thisModule.hasEmittedGroupMembers(g))
   to grp : Jaamsim!Group (
     name <- thisModule.safeStr(g.name, 'Group_' + thisModule.safeId(g)),
-    members <- g.groupedElements->collect(fe | thisModule.groupMemberComponent(fe))->asSequence()
+    members <- thisModule.resolvedGroupMembers(g)
   )
 }
 rule TextAnnotation2Text {
@@ -730,14 +754,14 @@ rule IntermediateThrowEvent2EntitySignal {
     name <- thisModule.safeStr(ite.name, 'Throw_' + thisModule.safeId(ite)),
     targetSignalThreshold <- thisModule.resolveTemp(thisModule.throwSignalRef(ite), 'sth'),
     newState <- true,
-    nextComponent <- thisModule.nextConveyor(ite)
+    nextComponent <- thisModule.nextFlowTarget(ite)
   )
 }
 rule MessageThrowEvent2Duplicate {
   from ite : BPMN!IntermediateThrowEvent (thisModule.isMessageThrow(ite))
   to msgDup : Jaamsim!Duplicate (
     name <- thisModule.safeStr(ite.name, 'Throw_' + thisModule.safeId(ite)),
-    nextComponent <- thisModule.nextConveyor(ite),
+    nextComponent <- thisModule.nextFlowTarget(ite),
     targetComponentList <- Sequence{thisModule.msgFlowConveyor(ite)}
   )
 }
@@ -757,14 +781,14 @@ rule MessageCatchEvent2Combine {
     duration <- 0.0,
     retainAll <- false,
     match <- 'this.obj.CorrelationId',
-    nextComponent <- thisModule.nextConveyor(ice)
+    nextComponent <- thisModule.nextFlowTarget(ice)
   )
 }
 unique lazy rule SendTaskDuplicate {
   from t : BPMN!SendTask
   to dup : Jaamsim!Duplicate (
     name <- 'SendDup_' + thisModule.safeId(t),
-    nextComponent <- thisModule.nextConveyor(t),
+    nextComponent <- thisModule.nextFlowTarget(t),
     targetComponentList <- Sequence{thisModule.msgFlowConveyor(t)}
   )
 }
@@ -808,7 +832,7 @@ unique lazy rule StartCorrAssign {
   to a : Jaamsim!Assign (
     name <- 'Corr_' + thisModule.safeId(s),
     assignments <- Sequence{expr},
-    nextComponent <- thisModule.nextConveyor(s)
+    nextComponent <- thisModule.nextFlowTarget(s)
   ),
   expr : Jaamsim!Expression (
     body <- 'this.obj.CorrelationId = this.NumberAdded'
@@ -821,7 +845,7 @@ rule IntermediateCatchEvent2EntityDelay {
     duration <- ice.DelayDuration,
     durationDistribution <- if ice.delayDistribution.oclIsUndefined() then OclUndefined
       else thisModule.BpsimDist2JaamsimDist(ice.delayDistribution) endif,
-    nextComponent <- thisModule.nextConveyor(ice)
+    nextComponent <- thisModule.nextFlowTarget(ice)
   )
 }
 rule SignalCatchEvent2EntityGate {
@@ -834,7 +858,7 @@ rule SignalCatchEvent2EntityGate {
     name <- thisModule.safeStr(ice.name, 'Gate_' + thisModule.safeId(ice)),
     waitQueue <- q,
     operatingThresholdList <- Sequence{thisModule.resolveTemp(thisModule.catchSignalRef(ice), 'sth')},
-    nextComponent <- thisModule.nextConveyor(ice)
+    nextComponent <- thisModule.nextFlowTarget(ice)
   )
 }
 rule ConditionalCatchEvent2EntityGate {
@@ -851,7 +875,7 @@ rule ConditionalCatchEvent2EntityGate {
     name <- thisModule.safeStr(ice.name, 'Gate_' + thisModule.safeId(ice)),
     waitQueue <- q,
     operatingThresholdList <- Sequence{eth},
-    nextComponent <- thisModule.nextConveyor(ice)
+    nextComponent <- thisModule.nextFlowTarget(ice)
   )
 }
 rule ExclusiveGateway2Branch {
@@ -859,7 +883,7 @@ rule ExclusiveGateway2Branch {
   to br : Jaamsim!Branch (
     name <- thisModule.safeStr(gw.name, 'XOR_' + thisModule.safeId(gw)),
     nextComponentList <- thisModule.outFlows(gw)
-      ->collect(sf | thisModule.resolveTemp(sf, 'conv'))->asSequence(),
+      ->collect(sf | thisModule.flowTarget(sf))->asSequence(),
     choice <- if thisModule.hasProbabilities(gw) then OclUndefined else gw.Choice endif,
     choiceDistribution <- if thisModule.hasProbabilities(gw)
       then thisModule.ProbabilityDistribution(gw) else OclUndefined endif
@@ -869,9 +893,9 @@ rule ParallelGateway2Duplicate {
   from gw : BPMN!ParallelGateway (thisModule.isParallelFork(gw))
   to dup : Jaamsim!Duplicate (
     name <- thisModule.safeStr(gw.name, 'Fork_' + thisModule.safeId(gw)),
-    nextComponent <- thisModule.resolveTemp(thisModule.outFlows(gw)->first(), 'conv'),
+    nextComponent <- thisModule.flowTarget(thisModule.outFlows(gw)->first()),
     targetComponentList <- thisModule.outFlows(gw)->subSequence(2, thisModule.outFlows(gw)->size())
-      ->collect(sf | thisModule.resolveTemp(sf, 'conv'))->asSequence()
+      ->collect(sf | thisModule.flowTarget(sf))->asSequence()
   )
 }
 rule ParallelGateway2Combine {
@@ -881,7 +905,7 @@ rule ParallelGateway2Combine {
     waitQueueList <- gw.incoming->asSequence()->collect(sf | thisModule.JoinQueue(sf))->asSequence(),
     duration <- 0.0,
     retainAll <- false,
-    nextComponent <- thisModule.nextConveyor(gw)
+    nextComponent <- thisModule.nextFlowTarget(gw)
   )
 }
 unique lazy rule JoinQueue {

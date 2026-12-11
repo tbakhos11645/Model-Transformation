@@ -92,9 +92,10 @@ class GuiServerTest(unittest.TestCase):
 
     def test_static_assets_status_presets_and_key_redaction(self):
         for path, marker in (
-            ("/", "BPMN / BPSim"),
-            ("/styles.css", ".workspace"),
-            ("/app.js", "handlePropose"),
+            ("/", "step-filter-bar"),
+            ("/", "btn-toggle-kpis"),
+            ("/styles.css", ".step-filter-btn"),
+            ("/app.js", "selectStepView"),
         ):
             code, _ct, text = self._get(path)
             self.assertEqual(code, 200)

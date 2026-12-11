@@ -37,9 +37,10 @@ public final class BaselineSliceTests {
             check(cfg.contains("Probability_Gate UnitType { DimensionlessUnit }"), "Probability must ignore scenario time units");
             check(cfg.contains("Probability_Gate ValueList { 1 2 }"), "Distribution indices");
             check(cfg.contains(reverse ? "Probability_Gate ProbabilityList { 0.2 0.8 }" : "Probability_Gate ProbabilityList { 0.8 0.2 }"), "Probability must follow the flow, not XML entry order");
-            check(cfg.contains(reverse ? "InspectBranch NextComponentList { Conveyor_failed  Conveyor_passed }"
-                : "InspectBranch NextComponentList { Conveyor_passed  Conveyor_failed }"), "Ordered branch destinations");
-            check(cfg.contains("Conveyor_retry NextComponent { Queue_Inspect }"), "Retry returns to inspection");
+            check(cfg.contains(reverse ? "InspectBranch NextComponentList { Queue_Rework  Queue_Pack }"
+                : "InspectBranch NextComponentList { Queue_Pack  Queue_Rework }"), "Ordered branch destinations");
+            check(cfg.contains("ReworkServer NextComponent { Queue_Inspect }"), "Retry returns to inspection directly");
+            check(!cfg.contains("Define EntityConveyor"), "Zero-delay SequenceFlows omit EntityConveyor");
             Path saved = Path.of(prefix + ".jaamsim.xmi"), exported = work.resolve("roundtrip.cfg");
             var rs = Main.resourceSet(root);
             new M2T().exportToConfig(rs.getResource(Main.uri(saved), true), Main.uri(exported));
@@ -93,7 +94,8 @@ public final class BaselineSliceTests {
         set(cStart, "FirstArrivalTime", 10.0); set(cStart, "InterArrivalTime", 10.0); set(work1, "Time", 2.0); set(work2, "Time", 3.0);
         chain.flow(cStart, work1, "First"); chain.flow(work1, work2, "Between"); chain.flow(work2, cEnd, "Last");
         String chainCfg = chain.run("topology-consecutive"); cfgReferences(chainCfg);
-        check(chainCfg.contains("Work1 NextComponent { Conveyor_Between }") && chainCfg.contains("Conveyor_Between NextComponent { Queue_Work2 }") && chainCfg.contains("Work2 WaitQueue { Queue_Work2 }"), "Consecutive tasks route through the second queue");
+        check(chainCfg.contains("Work1 NextComponent { Queue_Work2 }") && chainCfg.contains("Work2 WaitQueue { Queue_Work2 }")
+            && !chainCfg.contains("Define EntityConveyor"), "Consecutive tasks route directly to the second queue");
         Fixture processes = new Fixture("topology-processes");
         for (String suffix : List.of("A", "B")) {
             if (suffix.equals("B")) { processes.process = create(processes.p, "Process"); list(processes.r.getContents().get(0), "rootElements").add(processes.process); }
@@ -104,7 +106,7 @@ public final class BaselineSliceTests {
         String processCfg = processes.run("topology-processes"); cfgReferences(processCfg);
         Resource processOut = Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/topology-processes.jaamsim.xmi")), true);
         check(objects(processOut, "SimulationModel").size() == 1 && objects(processOut, "Server").size() == 2 && objects(processOut, "EntityGenerator").size() == 2, "Multiple processes are contained in one simulation");
-        check(processCfg.contains("Conveyor_OutA NextComponent { EndA }") && processCfg.contains("Conveyor_OutB NextComponent { EndB }"), "Independent process destinations preserved");
+        check(processCfg.contains("WorkA NextComponent { EndA }") && processCfg.contains("WorkB NextComponent { EndB }"), "Independent process destinations preserved");
         Path fourth = root.resolve("com.yourorg.main/sample_in/fourth-bpsim-test.xmi");
         Path fourthScenario = root.resolve("com.yourorg.main/sample_in/fourth-bpsim-test.bpsim.xml");
         Resource mergeInput = Main.resourceSet(root).getResource(Main.uri(fourth), true);
@@ -115,7 +117,8 @@ public final class BaselineSliceTests {
         check(BpmnPreflight.get(mergeGateway, "Choice").equals("1"), "BPSim merge overrides stale legacy Choice");
         Main.main(new String[]{fourth.toString(), ".build/fourth-bpsim-test", root.toString(), "60", fourthScenario.toString(), "merge"});
         String fourthCfg = Files.readString(root.resolve(".build/fourth-bpsim-test.cfg")); cfgReferences(fourthCfg);
-        check(fourthCfg.contains("Merge Choice { '1' }") && fourthCfg.contains("Conveyor_ToWork NextComponent { Queue_Work }"), "BPSim merge routes to task queue");
+        check(fourthCfg.contains("Merge Choice { '1' }") && fourthCfg.contains("Merge NextComponentList { Queue_Work }")
+            && !fourthCfg.contains("Define EntityConveyor"), "BPSim merge routes directly to task queue");
         Resource conditionalMerge = Main.resourceSet(root).getResource(Main.uri(fourth), true);
         EObject conditionalGateway = objects(conditionalMerge, "ExclusiveGateway").get(0);
         set(list(conditionalGateway, "outgoing").get(0), "conditionExpression", create(conditionalGateway.eClass().getEPackage(), "FormalExpression"));
@@ -126,12 +129,17 @@ public final class BaselineSliceTests {
             Main.main(new String[]{"com.yourorg.main/sample_in/Ex" + i + "_BPMN.xmi", ".build/ex" + i, root.toString(), "60"});
             String cfg = Files.readString(root.resolve(".build/ex" + i + ".cfg"));
             cfgReferences(cfg);
-            check(cfg.contains("TravelTime { 0.0 s }"), "Conveyors must have no fabricated delay");
+            check(!cfg.contains("Define EntityConveyor"), "Zero-delay baseline examples must omit EntityConveyors");
             Resource out = Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/ex" + i + ".jaamsim.xmi")), true);
             check(out.getContents().size() == 1, "All target objects must be contained by one root");
+            List<EObject> allComps = objects(out, "ProcessComponent");
             for (EObject server : objects(out, "Server")) {
                 EObject q = (EObject) BpmnPreflight.get(server, "waitQueue");
-                check(objects(out, "EntityConveyor").stream().anyMatch(c -> BpmnPreflight.get(c, "nextComponent") == q), "Task inputs must reach the queue");
+                check(allComps.stream().anyMatch(c -> {
+                    if (BpmnPreflight.get(c, "nextComponent") == q) return true;
+                    Object ncl = c.eClass().getEStructuralFeature("nextComponentList") != null ? BpmnPreflight.get(c, "nextComponentList") : null;
+                    return ncl instanceof List<?> && ((List<?>) ncl).contains(q);
+                }), "Task inputs must reach the queue");
             }
             M2T exporter = new M2T();
             Path repeat = root.resolve(".build/repeat.cfg");
@@ -139,8 +147,8 @@ public final class BaselineSliceTests {
             check(cfg.equals(Files.readString(repeat)), "Reloading dynamic XMI must preserve CFG");
             exporter.exportToConfig(out, Main.uri(repeat));
             check(cfg.equals(Files.readString(repeat)), "Exporter state must reset between runs");
-            EObject conveyor = objects(out, "EntityConveyor").get(0);
-            set(conveyor, "nextComponent", create(conveyor.eClass().getEPackage(), "Queue"));
+            EObject generator = objects(out, "EntityGenerator").get(0);
+            set(generator, "nextComponent", create(generator.eClass().getEPackage(), "Queue"));
             try { exporter.exportToConfig(out, Main.uri(repeat)); throw new AssertionError("Accepted undeclared reference"); }
             catch (IllegalArgumentException expected) { check(cfg.equals(Files.readString(repeat)), "Invalid export must preserve the existing CFG"); }
         }
@@ -152,15 +160,22 @@ public final class BaselineSliceTests {
             set(task, "name", "Simulation"); // Reserved UI name must get a suffix.
             String cfg = f.run("subtype-" + type);
             check(cfg.contains("Define Server { Simulation_2 }"), "Inherited names/reserved names");
-            check(cfg.contains("Start Position { 0.0 0.0 0.0 m }") && cfg.contains("Queue_Work Position { 6.0 0.0 0.0 m }")
-                && cfg.contains("Simulation_2 Position { 9.0 0.0 0.0 m }") && cfg.contains("End Position { 15.0 0.0 0.0 m }"), "Layout follows execution including queue/server link");
-            check(cfg.contains("Conveyor_toWork Points { { 0.0 0.0 0.0 m } { 3.0 0.0 0.0 m } { 6.0 0.0 0.0 m } }")
-                && cfg.contains("Conveyor_toEnd Points { { 9.0 0.0 0.0 m } { 12.0 0.0 0.0 m } { 15.0 0.0 0.0 m } }"), "Conveyors join actual source and destination positions");
+            check(cfg.contains("Start Position { 0.0 0.0 0.0 m }") && cfg.contains("Queue_Work Position { 3.0 0.0 0.0 m }")
+                && cfg.contains("Simulation_2 Position { 6.0 0.0 0.0 m }") && cfg.contains("End Position { 9.0 0.0 0.0 m }"), "Layout follows direct queue/server link");
+            check(cfg.contains("Start NextComponent { Queue_Work }") && cfg.contains("Simulation_2 NextComponent { End }")
+                && !cfg.contains("Define EntityConveyor"), "Direct NextComponent wiring without zero-delay conveyors");
             check(cfg.contains("Simulation ShowEntityFlow { TRUE }"), "Show logical flow connections");
             check(cfg.contains("ServiceTime { 0.0 s }"), "Zero service time must be emitted");
             check(cfg.contains("InterArrivalTime { 2.0 s }") && cfg.contains("EntitiesPerArrival { 2 }") && cfg.contains("FirstArrivalTime { 4.0 s }"), "Explicit arrival inputs");
             cfgReferences(cfg);
         }
+        Fixture timed = linear("timed-conveyor", "Task");
+        set(objects(timed.r, "SequenceFlow").stream().filter(e -> "toWork".equals(BpmnPreflight.get(e, "id"))).findFirst().orElseThrow(), "TravelTime", 2.5);
+        String timedCfg = timed.run("timed-conveyor");
+        cfgReferences(timedCfg);
+        check(timedCfg.contains("Define EntityConveyor { Conveyor_toWork }") && timedCfg.contains("Conveyor_toWork TravelTime { 2.5 s }")
+            && timedCfg.contains("Conveyor_toWork Points { { 0.0 0.0 0.0 m } { 3.0 0.0 0.0 m } { 6.0 0.0 0.0 m } }"), "Timed SequenceFlow emits EntityConveyor with endpoints");
+        check(timedCfg.contains("Work NextComponent { End }") && !timedCfg.contains("Conveyor_toEnd"), "Zero-delay sibling flow omits EntityConveyor");
         Fixture collision = linear("collision", "Task");
         set(objects(collision.r, "StartEvent").get(0), "name", "Same name");
         set(objects(collision.r, "EndEvent").get(0), "name", "Same-name");

@@ -42,8 +42,9 @@ public final class Slice5PoolsLanesGuiTests {
         check(laneCfg.contains("Define Group { Sales  Warehouse }"), "Lanes exported as Groups");
         check(laneCfg.contains("Sales List { Start  Quote }") && laneCfg.contains("Warehouse List { PackGoods  End }"), "Lane members list exported");
         check(laneCfg.contains("Define Seize { Seize_Quote }") && laneCfg.contains("Seize_Quote ResourceList { SalesStaff }"), "Resource-backed lane task uses Seize");
-        check(laneCfg.contains("Start Position { 0.0 0.0 0.0 m }") && laneCfg.contains("Quote Position { 12.0 0.0 0.0 m }")
-            && laneCfg.contains("PackGoods Position { 24.0 -6.0 0.0 m }") && laneCfg.contains("End Position { 30.0 -6.0 0.0 m }"), "Lanes mapped to separate horizontal Y bands");
+        check(laneCfg.contains("Start Position { 0.0 0.0 0.0 m }") && laneCfg.contains("Quote Position { 9.0 0.0 0.0 m }")
+            && laneCfg.contains("PackGoods Position { 18.0 -6.0 0.0 m }") && laneCfg.contains("End Position { 21.0 -6.0 0.0 m }")
+            && !laneCfg.contains("Define EntityConveyor"), "Lanes mapped to separate horizontal Y bands without zero-delay conveyors");
         check(laneCfg.contains("Define ShapeModel { SwimlaneModel_Even  SwimlaneModel_Odd }")
             && laneCfg.contains("SwimlaneTitle_1 Format { 'Sales' }") && laneCfg.contains("SwimlaneTitle_2 Format { 'Warehouse' }"), "Swimlane visual backdrops and headers emitted");
 
@@ -141,14 +142,15 @@ public final class Slice5PoolsLanesGuiTests {
             && rrCfg.contains("RecvSync_ReceiveShipment WaitQueueList { RecvQueue_ReceiveShipment  MsgQueue_ReceiveShipment }")
             && rrCfg.contains("RecvSync_ReceiveShipment Match { 'this.obj.CorrelationId' }")
             && rrCfg.contains("RecvSync_ReceiveShipment NextComponent { Queue_ReceiveShipment }"), "ReceiveTask sync Combine + Match + internal Task Queue");
-        check(rrCfg.contains("Conveyor_bf2 NextComponent { RecvQueue_ReceiveShipment }")
+        check(rrCfg.contains("SendDup_PlaceOrder NextComponent { RecvQueue_ReceiveShipment }")
             && rrCfg.contains("MsgFlow_ShipRep NextComponent { MsgQueue_ReceiveShipment }"), "Incoming SequenceFlow & MessageFlow meet at ReceiveTask Combine queues");
         check(rrCfg.contains("Define Duplicate { SendDup_PlaceOrder  NotifyBuyer }") && rrCfg.contains("NotifyBuyer TargetComponentList { MsgFlow_ShipRep }"), "Message IntermediateThrowEvent Duplicate");
         check(rrCfg.contains("Define Group { Pool_P_Buyer  Pool_P_Vendor }"), "Multi-pool Pool groups emitted");
-        check(rrCfg.contains("BuyerStart Position { 0.0 0.0 0.0 m }") && rrCfg.contains("VendorStart Position { 15.0 -6.0 0.0 m }")
-            && rrCfg.contains("VendorEnd Position { 36.0 -6.0 0.0 m }") && rrCfg.contains("MsgQueue_ReceiveShipment Position { 21.0 -1.8 0.0 m }"), "Pools separated horizontally and vertically without MsgQueue overlap");
+        check(rrCfg.contains("BuyerStart Position { 0.0 0.0 0.0 m }") && rrCfg.contains("VendorStart Position { 12.0 -6.0 0.0 m }")
+            && rrCfg.contains("VendorEnd Position { 24.0 -6.0 0.0 m }") && rrCfg.contains("MsgQueue_ReceiveShipment Position { 15.0 -1.8 0.0 m }"), "Pools separated horizontally and vertically without MsgQueue overlap");
         check(rrCfg.contains("MsgFlow_OrderReq LineColour { SteelBlue }")
-            && rrCfg.contains("Conveyor_vf3 Points { { 30.0 -6.0 0.0 m } { 33.0 -6.0 0.0 m } { 36.0 -6.0 0.0 m } }"), "MessageFlow styling and flat Vendor conveyor Y band");
+            && rrCfg.contains("NotifyBuyer NextComponent { VendorEnd }")
+            && !rrCfg.contains("Conveyor_"), "MessageFlow styling kept while zero-delay SequenceFlow conveyors omitted");
         Path rtRr = work.resolve("rt-req-reply.cfg");
         new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(root.resolve(".build/slice5-req-reply.jaamsim.xmi")), true), Main.uri(rtRr));
         check(Files.readString(rtRr).equals(rrCfg), "Request-reply multi-pool round-trip CFG equality");
