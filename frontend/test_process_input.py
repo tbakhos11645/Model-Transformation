@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from llm_client import propose as llm_propose
+from llm_client import check_api_key, parse_dotenv, propose as llm_propose, resolve_openrouter_settings
 from process_input import BPSIM, compile_models, parse, validate
 
 class ExportTest(unittest.TestCase):
@@ -441,6 +441,84 @@ class ExpandedFrontendTest(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "cannot belong to resource-backed lane"):
             validate(bad_batch_lane)
+
+    def test_dotenv_settings_and_check_key(self):
+        parsed = parse_dotenv(
+            "# comment\n"
+            "\n"
+            "export OPENROUTER_API_KEY=\"sk-or-v1-test123\"\n"
+            "OPENROUTER_MODEL = 'openai/gpt-4o-mini'\n"
+            "EMPTY=\n"
+        )
+        self.assertEqual(parsed["OPENROUTER_API_KEY"], "sk-or-v1-test123")
+        self.assertEqual(parsed["OPENROUTER_MODEL"], "openai/gpt-4o-mini")
+        self.assertEqual(parsed["EMPTY"], "")
+
+        env_path = self.root / ".env"
+        env_path.write_text(
+            "OPENROUTER_API_KEY=sk-or-from-file\n"
+            "OPENROUTER_MODEL=anthropic/claude-3.5-sonnet\n",
+            encoding="utf-8",
+        )
+        from_file = resolve_openrouter_settings(env_file=env_path, environ={})
+        self.assertEqual(from_file["api_key"], "sk-or-from-file")
+        self.assertEqual(from_file["model"], "anthropic/claude-3.5-sonnet")
+        self.assertEqual(from_file["api_key_source"], str(env_path))
+        self.assertEqual(from_file["model_source"], str(env_path))
+
+        overridden = resolve_openrouter_settings(
+            env_file=env_path,
+            environ={"OPENROUTER_API_KEY": "sk-or-from-env", "OPENROUTER_MODEL": "openai/gpt-4o"},
+        )
+        self.assertEqual(overridden["api_key"], "sk-or-from-env")
+        self.assertEqual(overridden["model"], "openai/gpt-4o")
+        self.assertEqual(overridden["api_key_source"], "env")
+        self.assertEqual(overridden["model_source"], "env")
+
+        text_path = self.root / "input.txt"
+        text_path.write_text("Start then Work for 10s then End.", encoding="utf-8")
+
+        called_models = []
+
+        def model_capture_transport(payload):
+            called_models.append(payload["model"])
+            return {
+                "id": "resp_env",
+                "model": payload["model"],
+                "choices": [{"message": {"content": json.dumps({
+                    "status": "ready",
+                    "nodes": [{"id": "S", "kind": "start"}, {"id": "W", "kind": "task", "duration": 10}, {"id": "E", "kind": "end"}],
+                    "flows": [{"id": "f1", "from": "S", "to": "W"}, {"id": "f2", "from": "W", "to": "E"}],
+                    "scenario": {"duration": 60, "inter_arrival": 5, "count": 2},
+                })}}],
+            }
+
+        out_dir = self.root / "prop_env"
+        llm_propose(text_path, out=out_dir, env_file=env_path, environ={}, transport=model_capture_transport)
+        self.assertEqual(called_models, ["anthropic/claude-3.5-sonnet"])
+        meta = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["requested_model"], "anthropic/claude-3.5-sonnet")
+
+        empty_env = self.root / ".env.empty"
+        empty_env.write_text("OPENROUTER_API_KEY=\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Pass --model or set OPENROUTER_MODEL"):
+            llm_propose(text_path, out=self.root / "prop_nomodel", env_file=empty_env, environ={})
+        with self.assertRaisesRegex(ValueError, "Set OPENROUTER_API_KEY"):
+            llm_propose(text_path, model="openai/gpt-4o-mini", out=self.root / "prop_nokey", env_file=empty_env, environ={})
+        with self.assertRaisesRegex(ValueError, "Set OPENROUTER_API_KEY"):
+            check_api_key(env_file=empty_env, environ={})
+
+        def mock_auth(url, key):
+            self.assertTrue(url.endswith("/auth/key"))
+            self.assertEqual(key, "sk-or-from-file")
+            return {"data": {"label": "work-key", "usage": 1.25, "limit": 20.0, "is_free_tier": False}}
+
+        status = check_api_key(env_file=env_path, environ={}, transport=mock_auth)
+        self.assertTrue(status["valid"])
+        self.assertEqual(status["source"], str(env_path))
+        self.assertEqual(status["label"], "work-key")
+        self.assertEqual(status["default_model"], "anthropic/claude-3.5-sonnet")
+        self.assertNotIn("sk-or-from-file", json.dumps(status))
 
 if __name__=="__main__":
     unittest.main()

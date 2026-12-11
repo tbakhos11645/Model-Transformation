@@ -3,3 +3,8 @@ com.yourorg.atl/Rules/*.emftvm
 **/bin/
 **/xtend-gen/
 *.class
+.env
+.env.local
+.env.*.local
+**/__pycache__/
+*.pyc
