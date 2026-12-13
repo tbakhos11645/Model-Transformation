@@ -10,3 +10,4 @@ com.yourorg.main/out/
 .env.*.local
 **/__pycache__/
 *.pyc
+/.metadata/
