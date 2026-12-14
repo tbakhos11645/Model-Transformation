@@ -1,0 +1,90 @@
+<?xml version='1.0' encoding='utf-8'?>
+<BPSimData xmlns="http://www.bpsim.org/schemas/2.0">
+  <Scenario id="process">
+    <ScenarioParameters baseTimeUnit="s" seed="1" replication="3">
+      <Duration>
+        <FloatingParameter value="15" timeUnit="day" />
+      </Duration>
+      <Warmup>
+        <FloatingParameter value="3" timeUnit="day" />
+      </Warmup>
+      <PropertyParameters>
+        <Property name="color">
+          <NumericParameter value="1" />
+        </Property>
+        <Property name="size">
+          <NumericParameter value="1" />
+        </Property>
+        <Property name="rework_count">
+          <NumericParameter value="0" />
+        </Property>
+        <Property name="arrival_time">
+          <FloatingParameter value="0.0" />
+        </Property>
+        <Property name="total_created">
+          <NumericParameter value="0" />
+        </Property>
+        <Property name="total_shipped">
+          <NumericParameter value="0" />
+        </Property>
+        <Property name="total_rejected">
+          <NumericParameter value="0" />
+        </Property>
+      </PropertyParameters>
+    </ScenarioParameters>
+    <ElementParameters elementRef="Cutting">
+      <TimeParameters>
+        <ProcessingTime>
+          <UniformDistribution min="1.2" max="2.4" timeUnit="min" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="PackRed">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0.5" timeUnit="min" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="PackGreen">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0.5" timeUnit="min" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="UnpackPallets">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0.5" timeUnit="min" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="RecordConforming">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="MarkRework">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0" />
+        </ProcessingTime>
+      </TimeParameters>
+      <PropertyParameters>
+        <Property name="rework_count">
+          <NumericParameter value="1" />
+        </Property>
+      </PropertyParameters>
+    </ElementParameters>
+    <ElementParameters elementRef="RecordRejected">
+      <TimeParameters>
+        <ProcessingTime>
+          <FloatingParameter value="0" />
+        </ProcessingTime>
+      </TimeParameters>
+    </ElementParameters>
+  </Scenario>
+</BPSimData>

@@ -43,12 +43,14 @@ Supported node kinds:
   "resources": [{"id":"Res","quantity":1}],
   "queue": {"fifo":bool, "max_length":int, "priority":number},
   "batch": {"mode":"pack"|"unpack", "size":int or "size_expr":str},
-  "set_properties": [{"name":"...","value":...| "expression":"..."} or {"expression":"..."}],
+  "set_properties": [{"name":"...","value":...| "expression":"..."} or {"expression":"..."}]
+    (named form assigns this.obj.<name>; omit "name" and give raw "<LHS> = <RHS>" for global/prototype counters such as "[Entity1].total_shipped = [Entity1].total_shipped + 1"),
   "observe": ["processing_time"|"queue_length"],
   "statistics": {"id":"...","expression":"...","unit":"TIME"|"DIMENSIONLESS"},
   "logger": {"id":"...","expressions":["..."],"include_initialization":bool}
 - Gateways: "xor" (multi-output split uses either "probability" on every outgoing flow summing to 1, OR conditional
-  routing with "condition":"<JaamSim expr>" on non-default flows and "default":true on one flow; merges take neither),
+  routing with "condition":"<JaamSim expr>" on non-default flows and "default":true on one flow — evaluated sequentially
+  in flow order as if/else-if/else, so never re-sample a random distribution in a later branch; merges take neither),
   "parallel" (fork: 1 in, >=2 out; join: >=2 in, 1 out)
 - Events & hierarchy: "timer_delay" ("duration":TimeSpec), "boundary_timer" ("attached_to":"TaskId",
   "duration":TimeSpec — interrupting queue reneging only), "signal_throw"/"signal_catch" ("signal":"SigId"),

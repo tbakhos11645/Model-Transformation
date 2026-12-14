@@ -567,5 +567,12 @@ class ExpandedFrontendTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Routing attributes outside exclusive split"):
             validate(bad_default)
 
+        bad_global_counter = deepcopy(spec)
+        for node in bad_global_counter["nodes"]:
+            if node["id"] == "RecordConforming":
+                node["set_properties"] = [{"name": "total_shipped", "expression": "[Entity1].total_shipped + 1"}]
+        with self.assertRaisesRegex(ValueError, r"Global \[Entity1\]\.total_shipped counter update"):
+            validate(bad_global_counter)
+
 if __name__=="__main__":
     unittest.main()

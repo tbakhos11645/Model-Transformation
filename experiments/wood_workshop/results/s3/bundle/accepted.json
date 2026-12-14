@@ -1,0 +1,782 @@
+{
+  "status": "ready",
+  "external_files": [
+    {
+      "id": "ParamsVec",
+      "kind": "vector",
+      "file": "general_params.txt",
+      "data": [
+        5,
+        0.55,
+        0.08,
+        12,
+        0.5,
+        4
+      ]
+    },
+    {
+      "id": "ParamsMat",
+      "kind": "matrix",
+      "file": "production_params.txt",
+      "data": [
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          4,
+          6
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0.5,
+          1.5
+        ]
+      ]
+    }
+  ],
+  "time_series": [
+    {
+      "id": "ArrivalTS",
+      "unit": "DIMENSIONLESS",
+      "cycle": {
+        "value": 24,
+        "unit": "hour"
+      },
+      "points": [
+        {
+          "time": {
+            "value": 0,
+            "unit": "hour"
+          },
+          "value": 0
+        },
+        {
+          "time": {
+            "value": 8,
+            "unit": "hour"
+          },
+          "value": 0
+        },
+        {
+          "time": {
+            "value": 12,
+            "unit": "hour"
+          },
+          "value": 100
+        },
+        {
+          "time": {
+            "value": 13,
+            "unit": "hour"
+          },
+          "value": 100
+        },
+        {
+          "time": {
+            "value": 17,
+            "unit": "hour"
+          },
+          "value": 200
+        },
+        {
+          "time": {
+            "value": 24,
+            "unit": "hour"
+          },
+          "value": 200
+        }
+      ]
+    },
+    {
+      "id": "OpenTS",
+      "unit": "DIMENSIONLESS",
+      "cycle": {
+        "value": 24,
+        "unit": "hour"
+      },
+      "points": [
+        {
+          "time": {
+            "value": 0,
+            "unit": "hour"
+          },
+          "value": 0
+        },
+        {
+          "time": {
+            "value": 8,
+            "unit": "hour"
+          },
+          "value": 1
+        },
+        {
+          "time": {
+            "value": 12,
+            "unit": "hour"
+          },
+          "value": 0
+        },
+        {
+          "time": {
+            "value": 13,
+            "unit": "hour"
+          },
+          "value": 1
+        },
+        {
+          "time": {
+            "value": 17,
+            "unit": "hour"
+          },
+          "value": 0
+        },
+        {
+          "time": {
+            "value": 24,
+            "unit": "hour"
+          },
+          "value": 0
+        }
+      ]
+    }
+  ],
+  "sampling_distributions": [
+    {
+      "id": "UColor",
+      "dimensionless": true,
+      "spec": {
+        "distribution": "uniform",
+        "min": 0,
+        "max": 1
+      }
+    },
+    {
+      "id": "SizeDist",
+      "dimensionless": true,
+      "spec": {
+        "distribution": "discrete",
+        "points": [
+          {
+            "value": 1,
+            "probability": 0.6
+          },
+          {
+            "value": 2,
+            "probability": 0.4
+          }
+        ]
+      }
+    },
+    {
+      "id": "UInspect",
+      "dimensionless": true,
+      "spec": {
+        "distribution": "uniform",
+        "min": 0,
+        "max": 1
+      }
+    }
+  ],
+  "resources": [
+    {
+      "id": "CuttingOperator",
+      "capacity": 1,
+      "mode": "unit"
+    },
+    {
+      "id": "Painters",
+      "capacity": 3,
+      "capacity_expr": "[ParamsMat].Value(2)(2)"
+    },
+    {
+      "id": "Forklift",
+      "capacity": 1
+    },
+    {
+      "id": "ForkliftDriver",
+      "capacity": 1
+    }
+  ],
+  "properties": [
+    {
+      "name": "color",
+      "initial": 1
+    },
+    {
+      "name": "size",
+      "initial": 1
+    },
+    {
+      "name": "rework_count",
+      "initial": 0
+    },
+    {
+      "name": "arrival_time",
+      "initial": 0.0
+    },
+    {
+      "name": "total_created",
+      "initial": 0
+    },
+    {
+      "name": "total_shipped",
+      "initial": 0
+    },
+    {
+      "name": "total_rejected",
+      "initial": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "PanelArrival",
+      "kind": "start",
+      "set_properties": [
+        {
+          "name": "color",
+          "expression": "([UColor].Value < [ParamsVec].Value(2) ? 1 : 2)"
+        },
+        {
+          "name": "size",
+          "expression": "[SizeDist].Value"
+        },
+        {
+          "name": "rework_count",
+          "expression": "0"
+        },
+        {
+          "name": "arrival_time",
+          "expression": "this.SimTime / 1[min]"
+        },
+        {
+          "expression": "[Entity1].total_created = [Entity1].total_created + 1"
+        }
+      ]
+    },
+    {
+      "id": "Cutting",
+      "kind": "task",
+      "execution_mode": "processor",
+      "capacity": 1,
+      "duration": {
+        "distribution": "uniform",
+        "min": 1.2,
+        "max": 2.4,
+        "unit": "min"
+      },
+      "resources": [
+        {
+          "id": "CuttingOperator",
+          "quantity": 1
+        }
+      ],
+      "queue": {
+        "fifo": true
+      },
+      "open_condition": "[Queue_RedBooth].QueueLength + [Queue_RedBooth2].QueueLength + [Queue_GreenBooth].QueueLength < [ParamsVec].Value(4)"
+    },
+    {
+      "id": "ColorSort",
+      "kind": "xor"
+    },
+    {
+      "id": "PackRed",
+      "kind": "task",
+      "batch": {
+        "mode": "pack",
+        "size_expr": "[ParamsVec].Value(1)"
+      },
+      "duration": {
+        "value": 0.5,
+        "unit": "min"
+      },
+      "queue": {
+        "fifo": true
+      }
+    },
+    {
+      "id": "PackGreen",
+      "kind": "task",
+      "batch": {
+        "mode": "pack",
+        "size_expr": "[ParamsVec].Value(1)"
+      },
+      "duration": {
+        "value": 0.5,
+        "unit": "min"
+      },
+      "queue": {
+        "fifo": true
+      }
+    },
+    {
+      "id": "PalletMerge",
+      "kind": "xor"
+    },
+    {
+      "id": "ForkliftTransport",
+      "kind": "task",
+      "execution_mode": "seize_release",
+      "duration": {
+        "expression": "[ParamsVec].Value(6) * 1[min]"
+      },
+      "resources": [
+        {
+          "id": "Forklift",
+          "quantity": 1
+        },
+        {
+          "id": "ForkliftDriver",
+          "quantity": 1
+        }
+      ],
+      "queue": {
+        "fifo": true
+      }
+    },
+    {
+      "id": "UnpackPallets",
+      "kind": "task",
+      "batch": {
+        "mode": "unpack"
+      },
+      "duration": {
+        "value": 0.5,
+        "unit": "min"
+      },
+      "queue": {
+        "fifo": true
+      }
+    },
+    {
+      "id": "PaintRoute",
+      "kind": "xor"
+    },
+    {
+      "id": "RedBoothDispatch",
+      "kind": "xor"
+    },
+    {
+      "id": "RedBooth",
+      "kind": "task",
+      "execution_mode": "processor",
+      "capacity": 1,
+      "duration": {
+        "distribution": "uniform",
+        "min_expr": "[ParamsMat].Value(3)(1) * 1[min]",
+        "max_expr": "[ParamsMat].Value(3)(2) * 1[min]",
+        "unit": "min"
+      },
+      "resources": [
+        {
+          "id": "Painters",
+          "quantity": 1
+        }
+      ],
+      "queue": {
+        "fifo": true
+      },
+      "downtimes": [
+        {
+          "id": "RedBreakdown",
+          "mode": "immediate",
+          "working_time": true,
+          "first": {
+            "distribution": "weibull",
+            "shape": 2,
+            "scale": 40,
+            "unit": "hour"
+          },
+          "interval": {
+            "distribution": "weibull",
+            "shape": 2,
+            "scale": 40,
+            "unit": "hour"
+          },
+          "duration": {
+            "distribution": "uniform",
+            "min_expr": "[ParamsMat].Value(6)(1) * 1[h]",
+            "max_expr": "[ParamsMat].Value(6)(2) * 1[h]",
+            "unit": "hour"
+          }
+        },
+        {
+          "id": "RedScheduledMaint",
+          "mode": "forced",
+          "working_time": false,
+          "first": {
+            "value": 107,
+            "unit": "hour"
+          },
+          "interval": {
+            "value": 120,
+            "unit": "hour"
+          },
+          "duration": {
+            "value": 1,
+            "unit": "hour"
+          }
+        }
+      ]
+    },
+    {
+      "id": "RedBooth2",
+      "kind": "task",
+      "execution_mode": "processor",
+      "capacity": 1,
+      "duration": {
+        "distribution": "uniform",
+        "min_expr": "[ParamsMat].Value(3)(1) * 1[min]",
+        "max_expr": "[ParamsMat].Value(3)(2) * 1[min]",
+        "unit": "min"
+      },
+      "resources": [
+        {
+          "id": "Painters",
+          "quantity": 1
+        }
+      ],
+      "queue": {
+        "fifo": true
+      },
+      "downtimes": [
+        {
+          "id": "RedBreakdown2",
+          "mode": "immediate",
+          "working_time": true,
+          "first": {
+            "distribution": "weibull",
+            "shape": 2,
+            "scale": 40,
+            "unit": "hour"
+          },
+          "interval": {
+            "distribution": "weibull",
+            "shape": 2,
+            "scale": 40,
+            "unit": "hour"
+          },
+          "duration": {
+            "distribution": "uniform",
+            "min_expr": "[ParamsMat].Value(6)(1) * 1[h]",
+            "max_expr": "[ParamsMat].Value(6)(2) * 1[h]",
+            "unit": "hour"
+          }
+        },
+        {
+          "id": "RedScheduledMaint2",
+          "mode": "forced",
+          "working_time": false,
+          "first": {
+            "value": 107,
+            "unit": "hour"
+          },
+          "interval": {
+            "value": 120,
+            "unit": "hour"
+          },
+          "duration": {
+            "value": 1,
+            "unit": "hour"
+          }
+        }
+      ]
+    },
+    {
+      "id": "GreenBooth",
+      "kind": "task",
+      "execution_mode": "processor",
+      "capacity": 1,
+      "duration": {
+        "distribution": "uniform",
+        "min_expr": "[ParamsMat].Value(4)(1) * 1[min]",
+        "max_expr": "[ParamsMat].Value(4)(2) * 1[min]",
+        "unit": "min"
+      },
+      "resources": [
+        {
+          "id": "Painters",
+          "quantity": 1
+        }
+      ],
+      "queue": {
+        "fifo": true
+      }
+    },
+    {
+      "id": "QualityInspection",
+      "kind": "task",
+      "execution_mode": "server",
+      "duration": {
+        "distribution": "uniform",
+        "min_expr": "[ParamsMat].Value(5)(1) * 1[min]",
+        "max_expr": "[ParamsMat].Value(5)(2) * 1[min]",
+        "unit": "min"
+      },
+      "queue": {
+        "fifo": true
+      },
+      "logger": {
+        "id": "InspectionLogger",
+        "include_initialization": false,
+        "expressions": [
+          "this.SimTime / 1[min]",
+          "this.obj.color",
+          "this.obj.size",
+          "this.obj.rework_count",
+          "[Queue_QualityInspection].QueueLength"
+        ]
+      }
+    },
+    {
+      "id": "InspectionDecision",
+      "kind": "xor"
+    },
+    {
+      "id": "RecordConforming",
+      "kind": "task",
+      "execution_mode": "server",
+      "seconds": 0,
+      "ignore_schedule": true,
+      "set_properties": [
+        {
+          "expression": "[Entity1].total_shipped = [Entity1].total_shipped + 1"
+        }
+      ],
+      "statistics": {
+        "id": "LeadTimeStats",
+        "unit": "TIME",
+        "expression": "this.SimTime - this.obj.arrival_time * 1[min]"
+      }
+    },
+    {
+      "id": "MarkRework",
+      "kind": "task",
+      "execution_mode": "server",
+      "seconds": 0,
+      "ignore_schedule": true,
+      "set_properties": [
+        {
+          "name": "rework_count",
+          "expression": "1"
+        }
+      ]
+    },
+    {
+      "id": "RecordRejected",
+      "kind": "task",
+      "execution_mode": "server",
+      "seconds": 0,
+      "ignore_schedule": true,
+      "set_properties": [
+        {
+          "expression": "[Entity1].total_rejected = [Entity1].total_rejected + 1"
+        }
+      ]
+    },
+    {
+      "id": "FinishedSink",
+      "kind": "end"
+    },
+    {
+      "id": "RejectedSink",
+      "kind": "end"
+    }
+  ],
+  "flows": [
+    {
+      "id": "f_arrive_cut",
+      "from": "PanelArrival",
+      "to": "Cutting",
+      "transfer_time": {
+        "expression": "[ParamsVec].Value(5) * 1[min]"
+      }
+    },
+    {
+      "id": "f_cut_sort",
+      "from": "Cutting",
+      "to": "ColorSort"
+    },
+    {
+      "id": "f_sort_red",
+      "from": "ColorSort",
+      "to": "PackRed",
+      "condition": "this.obj.color == 1"
+    },
+    {
+      "id": "f_sort_green",
+      "from": "ColorSort",
+      "to": "PackGreen",
+      "default": true
+    },
+    {
+      "id": "f_pack_red_merge",
+      "from": "PackRed",
+      "to": "PalletMerge"
+    },
+    {
+      "id": "f_pack_green_merge",
+      "from": "PackGreen",
+      "to": "PalletMerge"
+    },
+    {
+      "id": "f_merge_forklift",
+      "from": "PalletMerge",
+      "to": "ForkliftTransport"
+    },
+    {
+      "id": "f_forklift_unpack",
+      "from": "ForkliftTransport",
+      "to": "UnpackPallets"
+    },
+    {
+      "id": "f_unpack_paint",
+      "from": "UnpackPallets",
+      "to": "PaintRoute"
+    },
+    {
+      "id": "f_paint_red",
+      "from": "PaintRoute",
+      "to": "RedBoothDispatch",
+      "condition": "this.obj.color == 1"
+    },
+    {
+      "id": "f_paint_green",
+      "from": "PaintRoute",
+      "to": "GreenBooth",
+      "default": true
+    },
+    {
+      "id": "f_red_1",
+      "from": "RedBoothDispatch",
+      "to": "RedBooth",
+      "condition": "![RedBooth].Maintenance && ([RedBooth2].Maintenance || ([Queue_RedBooth].QueueLength + [RedBooth].NumberInProgress) <= ([Queue_RedBooth2].QueueLength + [RedBooth2].NumberInProgress))"
+    },
+    {
+      "id": "f_red_2",
+      "from": "RedBoothDispatch",
+      "to": "RedBooth2",
+      "default": true
+    },
+    {
+      "id": "f_red1_inspect",
+      "from": "RedBooth",
+      "to": "QualityInspection"
+    },
+    {
+      "id": "f_red2_inspect",
+      "from": "RedBooth2",
+      "to": "QualityInspection"
+    },
+    {
+      "id": "f_green_inspect",
+      "from": "GreenBooth",
+      "to": "QualityInspection"
+    },
+    {
+      "id": "f_inspect_decide",
+      "from": "QualityInspection",
+      "to": "InspectionDecision"
+    },
+    {
+      "id": "f_pass",
+      "from": "InspectionDecision",
+      "to": "RecordConforming",
+      "condition": "[UInspect].Value >= [ParamsVec].Value(3)"
+    },
+    {
+      "id": "f_rework",
+      "from": "InspectionDecision",
+      "to": "MarkRework",
+      "condition": "this.obj.rework_count == 0"
+    },
+    {
+      "id": "f_reject",
+      "from": "InspectionDecision",
+      "to": "RecordRejected",
+      "default": true
+    },
+    {
+      "id": "f_ship",
+      "from": "RecordConforming",
+      "to": "FinishedSink"
+    },
+    {
+      "id": "f_rework_paint",
+      "from": "MarkRework",
+      "to": "PaintRoute"
+    },
+    {
+      "id": "f_scrap",
+      "from": "RecordRejected",
+      "to": "RejectedSink"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "WIPStats",
+      "kind": "expression_statistics",
+      "unit": "DIMENSIONLESS",
+      "expression": "[Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected"
+    }
+  ],
+  "displays": [
+    {
+      "id": "PaintingQueueGraph",
+      "kind": "graph",
+      "title": "Red and Green Painting Queues",
+      "expressions": [
+        "[Queue_RedBooth].QueueLength + [Queue_RedBooth2].QueueLength",
+        "[Queue_GreenBooth].QueueLength"
+      ]
+    },
+    {
+      "id": "CuttingLoadGauge",
+      "kind": "bar_gauge",
+      "expression": "[Cutting].Utilisation"
+    },
+    {
+      "id": "RedBoothAvailable",
+      "kind": "boolean_indicator",
+      "expression": "![RedBooth].Maintenance || ![RedBooth2].Maintenance",
+      "true_colour": "LimeGreen",
+      "false_colour": "Red"
+    },
+    {
+      "id": "MaterialBalanceText",
+      "kind": "text",
+      "expression": "format(\"Created=%.0f | Conforming=%.0f | Rejected=%.0f | WIP=%.0f\", [Entity1].total_created, [Entity1].total_shipped, [Entity1].total_rejected, [Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected)",
+      "format": "%s"
+    }
+  ],
+  "scenario": {
+    "duration": {
+      "value": 15,
+      "unit": "day"
+    },
+    "warmup": {
+      "value": 3,
+      "unit": "day"
+    },
+    "inter_arrival": {
+      "distribution": "nonstat_exponential",
+      "time_series": "ArrivalTS"
+    },
+    "operating_schedule": {
+      "time_series": "OpenTS",
+      "min_open": 0.5
+    }
+  }
+}

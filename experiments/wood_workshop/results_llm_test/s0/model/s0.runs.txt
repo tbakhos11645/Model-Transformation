@@ -1,0 +1,4 @@
+# Generated replication files; execute each CFG once. Only entries in this list belong to this export.
+1	1	C:\Users\antoi\Documents\GitHub\Model-Transformation\experiments\wood_workshop\results_llm_test\s0\model\s0.cfg
+2	2	C:\Users\antoi\Documents\GitHub\Model-Transformation\experiments\wood_workshop\results_llm_test\s0\model\s0-replication-002.cfg
+3	3	C:\Users\antoi\Documents\GitHub\Model-Transformation\experiments\wood_workshop\results_llm_test\s0\model\s0-replication-003.cfg

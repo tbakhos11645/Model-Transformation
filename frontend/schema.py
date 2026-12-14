@@ -345,7 +345,9 @@ def _validate_set_properties(sp, top_props, owner_label):
     for entry in sp:
         require(isinstance(entry, dict), f"Invalid set_properties entry on {owner_label}")
         if set(entry) == {"expression"}:
-            safe_text(entry["expression"], f"set_properties expression on {owner_label}")
+            expr = safe_text(entry["expression"], f"set_properties expression on {owner_label}")
+            require(re.search(r"(?<![=!<>])=(?!=)", expr),
+                    f"Raw set_properties expression on {owner_label} must be an assignment containing '='")
         else:
             keys(entry, ["name"], ["value", "expression"], f"set_properties on {owner_label}")
             require(("value" in entry) != ("expression" in entry),
@@ -353,7 +355,11 @@ def _validate_set_properties(sp, top_props, owner_label):
             pname = entry["name"]
             require(pname in top_props, f"Unknown property {pname} in set_properties on {owner_label}")
             if "expression" in entry:
-                safe_text(entry["expression"], f"property expression on {owner_label}")
+                expr = safe_text(entry["expression"], f"property expression on {owner_label}")
+                require(not re.search(r"(?<![=!<>])=(?!=)", expr),
+                        f"set_properties entry with 'name' on {owner_label} must provide a RHS expression without '='; omit 'name' for a raw assignment")
+                require(not re.search(rf"\[Entity1\]\.{re.escape(pname)}\b", expr),
+                        f"Global [Entity1].{pname} counter update on {owner_label} must use raw {{\"expression\": \"[Entity1].{pname} = ...\"}} without 'name'")
             else:
                 val = entry["value"]
                 require(number(val) or type(val) is bool or isinstance(val, str), f"Invalid property value on {owner_label}")

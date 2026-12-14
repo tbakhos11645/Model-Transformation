@@ -1,0 +1,12 @@
+{
+  "provider": "OpenRouter",
+  "profile": "full",
+  "response_format": "json_object",
+  "requested_model": "deepseek/deepseek-v4.1-flash",
+  "reported_model": "deepseek/deepseek-v4.1-flash",
+  "response_id": "gen-1797273913-kCPmz9KkixAD0o5xR56q",
+  "temperature": 0,
+  "attempts": 1,
+  "prompt_sha256": "075139be6a92db089c062073ab1027a86d4820888e0414b24483abbc2e2b4dea",
+  "input_sha256": "d32ef5f455747bbd4b3101928ce44d7ac6dc8936d5d452fd3bc5908dadb6616a"
+}

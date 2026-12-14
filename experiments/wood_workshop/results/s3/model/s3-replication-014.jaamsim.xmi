@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="ASCII"?>
+<jaamsim:SimulationModel xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:jaamsim="http://www.example.org/jaamsim" name="SimModel">
+  <simulation runDuration="1036800.0" initializationDuration="259200.0" globalSubstreamSeed="14"/>
+  <entities xsi:type="jaamsim:SimEntity" name="Entity1">
+    <attributes name="color">
+      <initValue body="1"/>
+    </attributes>
+    <attributes name="size">
+      <initValue body="1"/>
+    </attributes>
+    <attributes name="rework_count">
+      <initValue body="0"/>
+    </attributes>
+    <attributes name="arrival_time">
+      <initValue body="0.0"/>
+    </attributes>
+    <attributes name="total_created">
+      <initValue body="0"/>
+    </attributes>
+    <attributes name="total_shipped">
+      <initValue body="0"/>
+    </attributes>
+    <attributes name="total_rejected">
+      <initValue body="0"/>
+    </attributes>
+  </entities>
+  <entities xsi:type="jaamsim:EntityContainer" name="Container_PackRed"/>
+  <entities xsi:type="jaamsim:EntityContainer" name="Container_PackGreen"/>
+  <components xsi:type="jaamsim:EntityGenerator" name="PanelArrival" nextComponent="//@components.20" firstArrivalTime="1.0" interArrivalTime="1.0" entitiesPerArrival="1" prototype="//@entities.0" interArrivalDistribution="//@distributions.0"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_Cutting" fifo="true"/>
+  <components xsi:type="jaamsim:Branch" name="ColorSort" choice="(this.obj.color == 1) ? 1 : (2)" nextComponentList="//@components.3 //@components.4"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_PackRed" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_PackGreen" fifo="true"/>
+  <components xsi:type="jaamsim:Branch" name="PalletMerge" choice="1" nextComponentList="//@components.6"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_ForkliftTransport" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_UnpackPallets" fifo="true"/>
+  <components xsi:type="jaamsim:Branch" name="PaintRoute" choice="(this.obj.color == 1) ? 1 : (2)" nextComponentList="//@components.9 //@components.12"/>
+  <components xsi:type="jaamsim:Branch" name="RedBoothDispatch" choice="(![RedBooth].Maintenance &amp;&amp; ([RedBooth2].Maintenance || ([Queue_RedBooth].QueueLength + [RedBooth].NumberInProgress) &lt;= ([Queue_RedBooth2].QueueLength + [RedBooth2].NumberInProgress))) ? 1 : (2)" nextComponentList="//@components.10 //@components.11"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_RedBooth" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_RedBooth2" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_GreenBooth" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_QualityInspection" fifo="true"/>
+  <components xsi:type="jaamsim:Branch" name="InspectionDecision" choice="([UInspect].Value >= [ParamsVec].Value(3)) ? 1 : ((this.obj.rework_count == 0) ? 2 : (3))" nextComponentList="//@components.15 //@components.16 //@components.17"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_RecordConforming" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_MarkRework" fifo="true"/>
+  <components xsi:type="jaamsim:Queue" name="Queue_RecordRejected" fifo="true"/>
+  <components xsi:type="jaamsim:EntitySink" name="FinishedSink"/>
+  <components xsi:type="jaamsim:EntitySink" name="RejectedSink"/>
+  <components xsi:type="jaamsim:Assign" name="Init_PanelArrival" nextComponent="//@components.40">
+    <assignments body="this.obj.color = ([UColor].Value &lt; [ParamsVec].Value(2) ? 1 : 2)"/>
+    <assignments body="this.obj.size = [SizeDist].Value"/>
+    <assignments body="this.obj.rework_count = 0"/>
+    <assignments body="this.obj.arrival_time = this.SimTime / 1[min]"/>
+    <assignments body="[Entity1].total_created = [Entity1].total_created + 1"/>
+  </components>
+  <components xsi:type="jaamsim:Server" name="QualityInspection" nextComponent="//@components.39" operatingThresholdList="//@thresholds.0" waitQueue="//@components.13" serviceTimeDistribution="//@distributions.5"/>
+  <components xsi:type="jaamsim:Server" name="RecordConforming" nextComponent="//@components.35" waitQueue="//@components.15"/>
+  <components xsi:type="jaamsim:Server" name="MarkRework" nextComponent="//@components.36" waitQueue="//@components.16"/>
+  <components xsi:type="jaamsim:Server" name="RecordRejected" nextComponent="//@components.37" waitQueue="//@components.17"/>
+  <components xsi:type="jaamsim:Seize" name="Seize_ForkliftTransport" nextComponent="//@components.26" operatingThresholdList="//@thresholds.0" numberOfUnits="1 1" waitQueue="//@components.6" resourceList="//@resources.1 //@resources.2"/>
+  <components xsi:type="jaamsim:EntityDelay" name="ForkliftTransport" nextComponent="//@components.27" durationExpr="[ParamsVec].Value(6) * 1[min]"/>
+  <components xsi:type="jaamsim:Release" name="Release_ForkliftTransport" nextComponent="//@components.7" numberOfUnits="1 1" resourceList="//@resources.1 //@resources.2"/>
+  <components xsi:type="jaamsim:EntityProcessor" name="Cutting" nextComponent="//@components.2" operatingThresholdList="//@thresholds.0 //@thresholds.1" capacity="1" numberOfUnits="1" waitQueue="//@components.1" serviceTimeDistribution="//@distributions.1" resourceList="//@resourceUnits.0"/>
+  <components xsi:type="jaamsim:EntityProcessor" name="RedBooth" nextComponent="//@components.13" operatingThresholdList="//@thresholds.0" capacity="1" numberOfUnits="1" waitQueue="//@components.10" serviceTimeDistribution="//@distributions.2" resourceList="//@resources.0" immediateMaintenanceList="//@downtimes.0" forcedMaintenanceList="//@downtimes.1"/>
+  <components xsi:type="jaamsim:EntityProcessor" name="RedBooth2" nextComponent="//@components.13" operatingThresholdList="//@thresholds.0" capacity="1" numberOfUnits="1" waitQueue="//@components.11" serviceTimeDistribution="//@distributions.3" resourceList="//@resources.0" immediateMaintenanceList="//@downtimes.2" forcedMaintenanceList="//@downtimes.3"/>
+  <components xsi:type="jaamsim:EntityProcessor" name="GreenBooth" nextComponent="//@components.13" operatingThresholdList="//@thresholds.0" capacity="1" numberOfUnits="1" waitQueue="//@components.12" serviceTimeDistribution="//@distributions.4" resourceList="//@resources.0"/>
+  <components xsi:type="jaamsim:Pack" name="PackRed" nextComponent="//@components.5" operatingThresholdList="//@thresholds.0" numberToPack="1" numberToPackExpr="[ParamsVec].Value(1)" serviceTime="30.0" waitQueue="//@components.3" prototypeContainer="//@entities.1"/>
+  <components xsi:type="jaamsim:Pack" name="PackGreen" nextComponent="//@components.5" operatingThresholdList="//@thresholds.0" numberToPack="1" numberToPackExpr="[ParamsVec].Value(1)" serviceTime="30.0" waitQueue="//@components.4" prototypeContainer="//@entities.2"/>
+  <components xsi:type="jaamsim:Unpack" name="UnpackPallets" nextComponent="//@components.8" operatingThresholdList="//@thresholds.0" serviceTime="30.0" waitQueue="//@components.7"/>
+  <components xsi:type="jaamsim:Assign" name="Assign_RecordConforming" nextComponent="//@components.38">
+    <assignments body="[Entity1].total_shipped = [Entity1].total_shipped + 1"/>
+  </components>
+  <components xsi:type="jaamsim:Assign" name="Assign_MarkRework" nextComponent="//@components.8">
+    <assignments body="this.obj.rework_count = 1"/>
+  </components>
+  <components xsi:type="jaamsim:Assign" name="Assign_RecordRejected" nextComponent="//@components.19">
+    <assignments body="[Entity1].total_rejected = [Entity1].total_rejected + 1"/>
+  </components>
+  <components xsi:type="jaamsim:Statistics" name="LeadTimeStats" nextComponent="//@components.18" sampleValue="this.SimTime - this.obj.arrival_time * 1[min]"/>
+  <components xsi:type="jaamsim:EntityLogger" name="InspectionLogger" nextComponent="//@components.14">
+    <dataSources body="this.SimTime / 1[min]"/>
+    <dataSources body="this.obj.color"/>
+    <dataSources body="this.obj.size"/>
+    <dataSources body="this.obj.rework_count"/>
+    <dataSources body="[Queue_QualityInspection].QueueLength"/>
+  </components>
+  <components xsi:type="jaamsim:EntityConveyor" name="Conveyor_f_arrive_cut" nextComponent="//@components.1" travelTimeExpr="[ParamsVec].Value(5) * 1[min]"/>
+  <distributions name="ArrivalDist_PanelArrival" kind="NONSTAT_EXPONENTIAL" expectedArrivalsRef="//@timeSeries.0"/>
+  <distributions name="ServiceDist_Cutting">
+    <parameters name="minValue" value="72.0"/>
+    <parameters name="maxValue" value="144.0"/>
+  </distributions>
+  <distributions name="ServiceDist_RedBooth">
+    <parameters name="minValue" expression="[ParamsMat].Value(3)(1) * 1[min]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(3)(2) * 1[min]"/>
+  </distributions>
+  <distributions name="ServiceDist_RedBooth2">
+    <parameters name="minValue" expression="[ParamsMat].Value(3)(1) * 1[min]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(3)(2) * 1[min]"/>
+  </distributions>
+  <distributions name="ServiceDist_GreenBooth">
+    <parameters name="minValue" expression="[ParamsMat].Value(4)(1) * 1[min]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(4)(2) * 1[min]"/>
+  </distributions>
+  <distributions name="ServiceDist_QualityInspection">
+    <parameters name="minValue" expression="[ParamsMat].Value(5)(1) * 1[min]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(5)(2) * 1[min]"/>
+  </distributions>
+  <distributions name="DtFirst_RedBreakdown_0" kind="WEIBULL">
+    <parameters name="shape" value="2.0" unit="DIMENSIONLESS"/>
+    <parameters name="scale" value="144000.0"/>
+  </distributions>
+  <distributions name="DtInterval_RedBreakdown_0" kind="WEIBULL">
+    <parameters name="shape" value="2.0" unit="DIMENSIONLESS"/>
+    <parameters name="scale" value="144000.0"/>
+  </distributions>
+  <distributions name="DtDur_RedBreakdown_0">
+    <parameters name="minValue" expression="[ParamsMat].Value(6)(1) * 1[h]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(6)(2) * 1[h]"/>
+  </distributions>
+  <distributions name="DtFirst_RedBreakdown2_0" kind="WEIBULL">
+    <parameters name="shape" value="2.0" unit="DIMENSIONLESS"/>
+    <parameters name="scale" value="144000.0"/>
+  </distributions>
+  <distributions name="DtInterval_RedBreakdown2_0" kind="WEIBULL">
+    <parameters name="shape" value="2.0" unit="DIMENSIONLESS"/>
+    <parameters name="scale" value="144000.0"/>
+  </distributions>
+  <distributions name="DtDur_RedBreakdown2_0">
+    <parameters name="minValue" expression="[ParamsMat].Value(6)(1) * 1[h]"/>
+    <parameters name="maxValue" expression="[ParamsMat].Value(6)(2) * 1[h]"/>
+  </distributions>
+  <distributions name="UColor" unit="DIMENSIONLESS">
+    <parameters name="minValue" unit="DIMENSIONLESS"/>
+    <parameters name="maxValue" value="1.0" unit="DIMENSIONLESS"/>
+  </distributions>
+  <distributions name="SizeDist" kind="DISCRETE" unit="DIMENSIONLESS">
+    <parameters name="value_0" value="1.0" unit="DIMENSIONLESS"/>
+    <parameters name="prob_0" value="0.6" unit="DIMENSIONLESS"/>
+    <parameters name="value_1" value="2.0" unit="DIMENSIONLESS"/>
+    <parameters name="prob_1" value="0.4" unit="DIMENSIONLESS"/>
+  </distributions>
+  <distributions name="UInspect" unit="DIMENSIONLESS">
+    <parameters name="minValue" unit="DIMENSIONLESS"/>
+    <parameters name="maxValue" value="1.0" unit="DIMENSIONLESS"/>
+  </distributions>
+  <resources name="Painters" capacity="3" capacityExpr="[ParamsMat].Value(2)(2)"/>
+  <resources name="Forklift" capacity="1"/>
+  <resources name="ForkliftDriver" capacity="1"/>
+  <resourceUnits name="CuttingOperator" available="true"/>
+  <downtimes name="RedBreakdown" firstDowntimeDistribution="//@distributions.6" intervalDistribution="//@distributions.7" durationDistribution="//@distributions.8" intervalWorkingEntity="//@components.29"/>
+  <downtimes name="RedScheduledMaint" firstDowntime="385200.0" interval="432000.0" duration="3600.0"/>
+  <downtimes name="RedBreakdown2" firstDowntimeDistribution="//@distributions.9" intervalDistribution="//@distributions.10" durationDistribution="//@distributions.11" intervalWorkingEntity="//@components.30"/>
+  <downtimes name="RedScheduledMaint2" firstDowntime="385200.0" interval="432000.0" duration="3600.0"/>
+  <thresholds xsi:type="jaamsim:TimeSeriesThreshold" name="SchedThresh_Process" minOpenLimit="0.5" unitType="DIMENSIONLESS" timeSeriesRef="//@timeSeries.1"/>
+  <thresholds xsi:type="jaamsim:ExpressionThreshold" name="Thresh_Cutting" expression="[Queue_RedBooth].QueueLength + [Queue_RedBooth2].QueueLength + [Queue_GreenBooth].QueueLength &lt; [ParamsVec].Value(4)"/>
+  <timeSeries name="ArrivalTS" valueList="{ 0 h 0 } { 8 h 0 } { 12 h 100 } { 13 h 100 } { 17 h 200 } { 24 h 200 }" cycleTime="86400.0" unitType="DIMENSIONLESS"/>
+  <timeSeries name="OpenTS" valueList="{ 0 h 0 } { 8 h 1 } { 12 h 0 } { 13 h 1 } { 17 h 0 } { 24 h 0 }" cycleTime="86400.0" unitType="DIMENSIONLESS"/>
+  <dataFiles xsi:type="jaamsim:FileToVector" name="ParamsVec" fileName="general_params.txt"/>
+  <dataFiles xsi:type="jaamsim:FileToMatrix" name="ParamsMat" fileName="production_params.txt"/>
+  <displays xsi:type="jaamsim:Graph" name="PaintingQueueGraph" graphTitle="Red and Green Painting Queues">
+    <dataSources body="[Queue_RedBooth].QueueLength + [Queue_RedBooth2].QueueLength"/>
+    <dataSources body="[Queue_GreenBooth].QueueLength"/>
+  </displays>
+  <displays xsi:type="jaamsim:BarGauge" name="CuttingLoadGauge" expression="[Cutting].Utilisation"/>
+  <displays xsi:type="jaamsim:BooleanIndicator" name="RedBoothAvailable" expression="![RedBooth].Maintenance || ![RedBooth2].Maintenance" trueColour="LimeGreen" falseColour="Red"/>
+  <displays xsi:type="jaamsim:Text" name="MaterialBalanceText" text="%s" dataSource="format(&quot;Created=%.0f | Conforming=%.0f | Rejected=%.0f | WIP=%.0f&quot;, [Entity1].total_created, [Entity1].total_shipped, [Entity1].total_rejected, [Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected)"/>
+  <expressionStats name="WIPStats" expression="[Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected" unitType="DIMENSIONLESS"/>
+</jaamsim:SimulationModel>

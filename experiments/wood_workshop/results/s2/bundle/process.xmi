@@ -1,0 +1,146 @@
+<?xml version='1.0' encoding='utf-8'?>
+<bpmn:Definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL-XMI" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmi:version="2.0" id="Definitions" targetNamespace="urn:reviewed-process">
+  <rootElements xsi:type="bpmn:Process" id="Process" name="Process" operatingTimeSeriesRef="OpenTS" operatingMinLimit="0.5">
+    <properties id="_Prop_1" name="color" InitialValue="1" />
+    <properties id="_Prop_2" name="size" InitialValue="1" />
+    <properties id="_Prop_3" name="rework_count" InitialValue="0" />
+    <properties id="_Prop_4" name="arrival_time" InitialValue="0.0" />
+    <properties id="_Prop_5" name="total_created" InitialValue="0" />
+    <properties id="_Prop_6" name="total_shipped" InitialValue="0" />
+    <properties id="_Prop_7" name="total_rejected" InitialValue="0" />
+    <metrics name="WIPStats" kind="EXPRESSION_STATISTICS" unit="DIMENSIONLESS" expression="[Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected" />
+    <flowElements xsi:type="bpmn:StartEvent" id="PanelArrival" name="PanelArrival" outgoing="f_arrive_cut">
+      <interArrivalDistribution name="ArrivalDist_PanelArrival" kind="NONSTAT_EXPONENTIAL" unit="TIME" timeSeriesRef="ArrivalTS" />
+      <assignments body="this.obj.color = ([UColor].Value &lt; [ParamsVec].Value(2) ? 1 : 2)" />
+      <assignments body="this.obj.size = [SizeDist].Value" />
+      <assignments body="this.obj.rework_count = 0" />
+      <assignments body="this.obj.arrival_time = this.SimTime / 1[min]" />
+      <assignments body="[Entity1].total_created = [Entity1].total_created + 1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="Cutting" name="Cutting" incoming="f_arrive_cut" outgoing="f_cut_sort" ExecutionMode="PROCESSOR" OpenCondition="[Queue_RedBooth].QueueLength + [Queue_GreenBooth].QueueLength &lt; [ParamsVec].Value(4)" QueueFifo="true">
+      <resources xsi:type="bpmn:ResourceRole" id="_RR_8" name="CuttingOperator" resourceRef="CuttingOperator" Quantity="1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:ExclusiveGateway" id="ColorSort" name="ColorSort" incoming="f_cut_sort" outgoing="f_sort_red f_sort_green" UseConditionalRouting="true" default="f_sort_green" />
+    <flowElements xsi:type="bpmn:Task" id="PackRed" name="PackRed" incoming="f_sort_red" outgoing="f_pack_red_merge" BatchMode="PACK" BatchSizeExpr="[ParamsVec].Value(1)" QueueFifo="true" />
+    <flowElements xsi:type="bpmn:Task" id="PackGreen" name="PackGreen" incoming="f_sort_green" outgoing="f_pack_green_merge" BatchMode="PACK" BatchSizeExpr="[ParamsVec].Value(1)" QueueFifo="true" />
+    <flowElements xsi:type="bpmn:ExclusiveGateway" id="PalletMerge" name="PalletMerge" incoming="f_pack_red_merge f_pack_green_merge" outgoing="f_merge_forklift" />
+    <flowElements xsi:type="bpmn:Task" id="ForkliftTransport" name="ForkliftTransport" incoming="f_merge_forklift" outgoing="f_forklift_unpack" ExecutionMode="SEIZE_RELEASE" TimeExpr="[ParamsVec].Value(6) * 1[min]" QueueFifo="true">
+      <resources xsi:type="bpmn:ResourceRole" id="_RR_9" name="Forklift" resourceRef="Forklift" Quantity="1" />
+      <resources xsi:type="bpmn:ResourceRole" id="_RR_10" name="ForkliftDriver" resourceRef="ForkliftDriver" Quantity="1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="UnpackPallets" name="UnpackPallets" incoming="f_forklift_unpack" outgoing="f_unpack_paint" BatchMode="UNPACK" QueueFifo="true" />
+    <flowElements xsi:type="bpmn:ExclusiveGateway" id="PaintRoute" name="PaintRoute" incoming="f_unpack_paint f_rework_paint" outgoing="f_paint_red f_paint_green" UseConditionalRouting="true" default="f_paint_green" />
+    <flowElements xsi:type="bpmn:Task" id="RedBooth" name="RedBooth" incoming="f_paint_red" outgoing="f_red_inspect" ExecutionMode="PROCESSOR" QueueFifo="true">
+      <serviceTimeDistribution name="ServiceDist_RedBooth" kind="UNIFORM" unit="TIME">
+        <params name="minValue" unit="TIME" expression="[ParamsMat].Value(3)(1) * 1[min]" />
+        <params name="maxValue" unit="TIME" expression="[ParamsMat].Value(3)(2) * 1[min]" />
+      </serviceTimeDistribution>
+      <downtimes name="RedBreakdown" immediate="true" workingTime="true">
+        <firstDowntimeDistribution name="DtFirst_RedBreakdown_0" kind="WEIBULL" unit="TIME">
+          <params name="shape" unit="DIMENSIONLESS" value="2.0" />
+          <params name="scale" unit="TIME" value="144000.0" />
+        </firstDowntimeDistribution>
+        <intervalDistribution name="DtInterval_RedBreakdown_0" kind="WEIBULL" unit="TIME">
+          <params name="shape" unit="DIMENSIONLESS" value="2.0" />
+          <params name="scale" unit="TIME" value="144000.0" />
+        </intervalDistribution>
+        <durationDistribution name="DtDur_RedBreakdown_0" kind="UNIFORM" unit="TIME">
+          <params name="minValue" unit="TIME" expression="[ParamsMat].Value(6)(1) * 1[h]" />
+          <params name="maxValue" unit="TIME" expression="[ParamsMat].Value(6)(2) * 1[h]" />
+        </durationDistribution>
+      </downtimes>
+      <downtimes name="RedScheduledMaint" immediate="false" workingTime="false" firstDowntime="385200.0" interval="432000.0" duration="3600.0" />
+      <resources xsi:type="bpmn:ResourceRole" id="_RR_11" name="Painters" resourceRef="Painters" Quantity="1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="GreenBooth" name="GreenBooth" incoming="f_paint_green" outgoing="f_green_inspect" ExecutionMode="PROCESSOR" QueueFifo="true">
+      <serviceTimeDistribution name="ServiceDist_GreenBooth" kind="UNIFORM" unit="TIME">
+        <params name="minValue" unit="TIME" expression="[ParamsMat].Value(4)(1) * 1[min]" />
+        <params name="maxValue" unit="TIME" expression="[ParamsMat].Value(4)(2) * 1[min]" />
+      </serviceTimeDistribution>
+      <resources xsi:type="bpmn:ResourceRole" id="_RR_12" name="Painters" resourceRef="Painters" Quantity="1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="QualityInspection" name="QualityInspection" incoming="f_red_inspect f_green_inspect" outgoing="f_inspect_decide" ExecutionMode="SERVER" QueueFifo="true">
+      <serviceTimeDistribution name="ServiceDist_QualityInspection" kind="UNIFORM" unit="TIME">
+        <params name="minValue" unit="TIME" expression="[ParamsMat].Value(5)(1) * 1[min]" />
+        <params name="maxValue" unit="TIME" expression="[ParamsMat].Value(5)(2) * 1[min]" />
+      </serviceTimeDistribution>
+      <metrics name="InspectionLogger" kind="ENTITY_LOGGER" includeInitialization="false">
+        <expressions body="this.SimTime / 1[min]" />
+        <expressions body="this.obj.color" />
+        <expressions body="this.obj.size" />
+        <expressions body="this.obj.rework_count" />
+        <expressions body="[Queue_QualityInspection].QueueLength" />
+      </metrics>
+    </flowElements>
+    <flowElements xsi:type="bpmn:ExclusiveGateway" id="InspectionDecision" name="InspectionDecision" incoming="f_inspect_decide" outgoing="f_pass f_rework f_reject" UseConditionalRouting="true" default="f_reject" />
+    <flowElements xsi:type="bpmn:Task" id="RecordConforming" name="RecordConforming" incoming="f_pass" outgoing="f_ship" ExecutionMode="SERVER" IgnoreOperatingSchedule="true">
+      <assignments body="[Entity1].total_shipped = [Entity1].total_shipped + 1" />
+      <metrics name="LeadTimeStats" kind="STATISTICS" expression="this.SimTime - this.obj.arrival_time * 1[min]" unit="TIME" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="MarkRework" name="MarkRework" incoming="f_rework" outgoing="f_rework_paint" ExecutionMode="SERVER" IgnoreOperatingSchedule="true">
+      <assignments body="this.obj.rework_count = 1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:Task" id="RecordRejected" name="RecordRejected" incoming="f_reject" outgoing="f_scrap" ExecutionMode="SERVER" IgnoreOperatingSchedule="true">
+      <assignments body="[Entity1].total_rejected = [Entity1].total_rejected + 1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:EndEvent" id="FinishedSink" name="FinishedSink" incoming="f_ship" />
+    <flowElements xsi:type="bpmn:EndEvent" id="RejectedSink" name="RejectedSink" incoming="f_scrap" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_arrive_cut" sourceRef="PanelArrival" targetRef="Cutting" TravelTimeExpr="[ParamsVec].Value(5) * 1[min]" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_cut_sort" sourceRef="Cutting" targetRef="ColorSort" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_sort_red" sourceRef="ColorSort" targetRef="PackRed">
+      <conditionExpression xsi:type="bpmn:FormalExpression" id="_Cond_13" language="JaamSim" JaamSimExpression="this.obj.color == 1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_sort_green" sourceRef="ColorSort" targetRef="PackGreen" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_pack_red_merge" sourceRef="PackRed" targetRef="PalletMerge" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_pack_green_merge" sourceRef="PackGreen" targetRef="PalletMerge" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_merge_forklift" sourceRef="PalletMerge" targetRef="ForkliftTransport" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_forklift_unpack" sourceRef="ForkliftTransport" targetRef="UnpackPallets" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_unpack_paint" sourceRef="UnpackPallets" targetRef="PaintRoute" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_paint_red" sourceRef="PaintRoute" targetRef="RedBooth">
+      <conditionExpression xsi:type="bpmn:FormalExpression" id="_Cond_14" language="JaamSim" JaamSimExpression="this.obj.color == 1" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_paint_green" sourceRef="PaintRoute" targetRef="GreenBooth" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_red_inspect" sourceRef="RedBooth" targetRef="QualityInspection" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_green_inspect" sourceRef="GreenBooth" targetRef="QualityInspection" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_inspect_decide" sourceRef="QualityInspection" targetRef="InspectionDecision" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_pass" sourceRef="InspectionDecision" targetRef="RecordConforming">
+      <conditionExpression xsi:type="bpmn:FormalExpression" id="_Cond_15" language="JaamSim" JaamSimExpression="[UInspect].Value &gt;= [ParamsVec].Value(3)" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_rework" sourceRef="InspectionDecision" targetRef="MarkRework">
+      <conditionExpression xsi:type="bpmn:FormalExpression" id="_Cond_16" language="JaamSim" JaamSimExpression="this.obj.rework_count == 0" />
+    </flowElements>
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_reject" sourceRef="InspectionDecision" targetRef="RecordRejected" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_ship" sourceRef="RecordConforming" targetRef="FinishedSink" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_rework_paint" sourceRef="MarkRework" targetRef="PaintRoute" />
+    <flowElements xsi:type="bpmn:SequenceFlow" id="f_scrap" sourceRef="RecordRejected" targetRef="RejectedSink" />
+  </rootElements>
+  <rootElements xsi:type="bpmn:Resource" id="CuttingOperator" name="CuttingOperator" Capacity="1" ResourceMode="UNIT" />
+  <rootElements xsi:type="bpmn:Resource" id="Painters" name="Painters" Capacity="3" CapacityExpr="[ParamsMat].Value(2)(2)" />
+  <rootElements xsi:type="bpmn:Resource" id="Forklift" name="Forklift" Capacity="1" />
+  <rootElements xsi:type="bpmn:Resource" id="ForkliftDriver" name="ForkliftDriver" Capacity="1" />
+  <timeSeries id="ArrivalTS" name="ArrivalTS" unit="DIMENSIONLESS" valueList="{ 0 h 0 } { 8 h 0 } { 12 h 100 } { 13 h 100 } { 17 h 200 } { 24 h 200 }" cycleTime="86400.0" />
+  <timeSeries id="OpenTS" name="OpenTS" unit="DIMENSIONLESS" valueList="{ 0 h 0 } { 8 h 1 } { 12 h 0 } { 13 h 1 } { 17 h 0 } { 24 h 0 }" cycleTime="86400.0" />
+  <dataFiles id="ParamsVec" name="ParamsVec" kind="VECTOR" fileName="general_params.txt" />
+  <dataFiles id="ParamsMat" name="ParamsMat" kind="MATRIX" fileName="production_params.txt" />
+  <standaloneDistributions name="UColor" kind="UNIFORM" unit="DIMENSIONLESS">
+    <params name="minValue" unit="DIMENSIONLESS" value="0.0" />
+    <params name="maxValue" unit="DIMENSIONLESS" value="1.0" />
+  </standaloneDistributions>
+  <standaloneDistributions name="SizeDist" kind="DISCRETE" unit="DIMENSIONLESS">
+    <params name="value_0" value="1.0" unit="DIMENSIONLESS" />
+    <params name="prob_0" value="0.6" unit="DIMENSIONLESS" />
+    <params name="value_1" value="2.0" unit="DIMENSIONLESS" />
+    <params name="prob_1" value="0.4" unit="DIMENSIONLESS" />
+  </standaloneDistributions>
+  <standaloneDistributions name="UInspect" kind="UNIFORM" unit="DIMENSIONLESS">
+    <params name="minValue" unit="DIMENSIONLESS" value="0.0" />
+    <params name="maxValue" unit="DIMENSIONLESS" value="1.0" />
+  </standaloneDistributions>
+  <displays id="PaintingQueueGraph" name="PaintingQueueGraph" kind="GRAPH" title="Red and Green Painting Queues">
+    <expressions body="[Queue_RedBooth].QueueLength" />
+    <expressions body="[Queue_GreenBooth].QueueLength" />
+  </displays>
+  <displays id="CuttingLoadGauge" name="CuttingLoadGauge" kind="BAR_GAUGE" expression="[Cutting].Utilisation" />
+  <displays id="RedBoothAvailable" name="RedBoothAvailable" kind="BOOLEAN_INDICATOR" expression="![RedBooth].Maintenance" trueColour="LimeGreen" falseColour="Red" />
+  <displays id="MaterialBalanceText" name="MaterialBalanceText" kind="TEXT" expression="format(&quot;Created=%.0f | Conforming=%.0f | Rejected=%.0f | WIP=%.0f&quot;, [Entity1].total_created, [Entity1].total_shipped, [Entity1].total_rejected, [Entity1].total_created - [Entity1].total_shipped - [Entity1].total_rejected)" format="%s" />
+</bpmn:Definitions>

@@ -61,9 +61,9 @@ Model the Wood Workshop 4.0 production process (Baseline S0) with all components
 - GreenBooth (task, execution_mode "processor", capacity 1, FIFO queue, requires 1 Painters): service time Uniform([ParamsMat].Value(4)(1) * 1[min], [ParamsMat].Value(4)(2) * 1[min]).
 - Both RedBooth and GreenBooth flow to QualityInspection (task, execution_mode "server", FIFO queue): duration Uniform([ParamsMat].Value(5)(1) * 1[min], [ParamsMat].Value(5)(2) * 1[min]). Attach a logger named InspectionLogger (include_initialization false) recording expressions: this.SimTime / 1[min], this.obj.color, this.obj.size, this.obj.rework_count, [Queue_QualityInspection].QueueLength.
 - QualityInspection -> XOR InspectionDecision:
-  - if [UInspect].Value >= [ParamsVec].Value(3) -> RecordConforming (0 s server task, ignore_schedule true, assigns [Entity1].total_shipped = [Entity1].total_shipped + 1, attaches TIME statistics LeadTimeStats with expression this.SimTime - this.obj.arrival_time * 1[min]) -> end node FinishedSink.
+  - if [UInspect].Value >= [ParamsVec].Value(3) -> RecordConforming (0 s server task, ignore_schedule true, global counter assignment [Entity1].total_shipped = [Entity1].total_shipped + 1, attaches TIME statistics LeadTimeStats with expression this.SimTime - this.obj.arrival_time * 1[min]) -> end node FinishedSink.
   - else if this.obj.rework_count == 0 -> MarkRework (0 s server task, ignore_schedule true, sets rework_count = 1) -> loops back to PaintRoute.
-  - default -> RecordRejected (0 s server task, ignore_schedule true, assigns [Entity1].total_rejected = [Entity1].total_rejected + 1) -> end node RejectedSink.
+  - default -> RecordRejected (0 s server task, ignore_schedule true, global counter assignment [Entity1].total_rejected = [Entity1].total_rejected + 1) -> end node RejectedSink.
 
 6. Metrics and GUI Displays
 - Add an expression_statistics metric named WIPStats (unit DIMENSIONLESS) with expression:

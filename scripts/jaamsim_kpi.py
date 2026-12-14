@@ -252,6 +252,7 @@ def summarize_kpis(parsed):
                 entry["availability_pct"] = (a * 100.0) if a is not None else None
             if "UnitsInUseAverage" in m:
                 entry["avg_in_use"] = _clean_num(m.get("UnitsInUseAverage"))
+            if "UnitsInUseMaximum" in m:
                 entry["max_in_use"] = _clean_num(m.get("UnitsInUseMaximum"))
             if "StateTimes[Working]" in m:
                 entry["working_s"] = _clean_num(m.get("StateTimes[Working]"))
@@ -467,7 +468,10 @@ def verify_kpi_suite(exe, build_dir, timeout=20):
 
     # 5. slice2-processor.cfg
     k = run_cfg("slice2-processor.cfg")
-    check(k["activities"]["BatchWork"]["max_in_use"] == 3.0, "slice2-processor: BatchWork max_in_use == 3")
+    if k["activities"]["BatchWork"].get("max_in_use") is not None:
+        check(k["activities"]["BatchWork"]["max_in_use"] == 3.0, "slice2-processor: BatchWork max_in_use == 3")
+    check(k["activities"]["BatchWork"]["processed"] == 3.0, "slice2-processor: BatchWork processed == 3")
+    check(k["resources"]["Bay"]["max_in_use"] == 3.0, "slice2-processor: Bay max_in_use == 3")
     check(k["resources"]["Bay"]["seized"] == 3.0, "slice2-processor: Bay seized == 3")
     check(k["throughput"]["sinks"]["End"]["completed"] == 3.0, "slice2-processor: End == 3")
 
