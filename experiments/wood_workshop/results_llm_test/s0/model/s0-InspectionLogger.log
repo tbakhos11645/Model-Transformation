@@ -1,0 +1,14 @@
+Simulation	SoftwareName	JaamSim	-
+Simulation	SoftwareVersion	2025-10	-
+Simulation	ConfigurationFile	C:\Users\antoi\Documents\GitHub\Model-Transformation\experiments\wood_workshop\results_llm_test\s0\model\s0.cfg	-
+Simulation	ScenarioNumber	1.0	-
+Simulation	ScenarioIndex	{ 1 }	-
+Simulation	ReplicationNumber	1.0	-
+Simulation	RunNumber	1.0	-
+Simulation	RunIndex	{ 1 }	-
+Simulation	PresentTimeAndDate	Dec 14, 2026 19:50	-
+Simulation	PresentSimulationTime	0.0	h
+Simulation	RunDuration	288.0	h
+Simulation	InitializationDuration	72.0	h
+
+this.SimTime/1[h]	this.obj	this.SimTime / 1[min]	this.obj.color	this.obj.size	this.obj.rework_count	[Queue_QualityInspection].QueueLength
