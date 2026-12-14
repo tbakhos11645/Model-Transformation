@@ -76,7 +76,7 @@ package class GuiEmitter {
       text.append("Define Text { " + gui.bandTitleEntries.map[get(0).toString].join("  ") + " }\n")
     }
     for (e : entities) {
-      if (!#{"Group", "EntityConveyor", "Text"}.contains(e.eClass.name)) {
+      if (!#{"Group", "EntityConveyor", "Text", "Graph"}.contains(e.eClass.name)) {
         val targetName = nameMap.get(e)
         gui.labelEntries.add(#[allocLabelName(targetName, usedNames), targetName])
       }

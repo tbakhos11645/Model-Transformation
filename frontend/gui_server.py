@@ -32,7 +32,7 @@ from build_local import (  # noqa: E402
     run_java,
 )
 from compiler import compile_models  # noqa: E402
-from jaamsim_kpi import format_kpi_report, run_and_extract  # noqa: E402
+from jaamsim_kpi import discover_jaamsim_exe, format_kpi_report, run_and_extract  # noqa: E402
 from llm_client import (  # noqa: E402
     ExtractionSession,
     check_api_key,
@@ -41,7 +41,7 @@ from llm_client import (  # noqa: E402
 )
 from schema import parse, require, validate  # noqa: E402
 
-DEFAULT_JAAMSIM = Path(os.environ.get("JAAMSIM_EXE", r"C:\Users\antoi\Desktop\JaamSim2025-10.exe"))
+DEFAULT_JAAMSIM = discover_jaamsim_exe()
 DEFAULT_RUNS_DIR = REPO_ROOT / ".build" / "gui_runs"
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -600,8 +600,9 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                     shutil.rmtree(tmp_bundle)
                 try:
                     compile_models(spec, tmp_bundle, seed=seed, replications=replications, profile=profile)
-                    for fname in ("process.xmi", "scenario.bpsim.xml", "accepted.json"):
-                        shutil.move(str(tmp_bundle / fname), str(run_dir / fname))
+                    for item in tmp_bundle.iterdir():
+                        if item.is_file():
+                            shutil.move(str(item), str(run_dir / item.name))
                 finally:
                     if tmp_bundle.exists():
                         shutil.rmtree(tmp_bundle)

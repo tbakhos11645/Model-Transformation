@@ -17,11 +17,11 @@ for d in (FRONTEND_DIR, SCRIPTS_DIR):
 
 from build_local import build_classpath, compile_project, discover_java, discover_plugins_dir, run_java  # noqa: E402
 from compiler import compile_models  # noqa: E402
-from jaamsim_kpi import format_kpi_report, run_and_extract  # noqa: E402
+from jaamsim_kpi import discover_jaamsim_exe, format_kpi_report, run_and_extract  # noqa: E402
 from llm_client import propose  # noqa: E402
 from schema import parse, validate  # noqa: E402
 
-DEFAULT_JAAMSIM = Path(os.environ.get("JAAMSIM_EXE", r"C:\Users\antoi\Desktop\JaamSim2025-10.exe"))
+DEFAULT_JAAMSIM = discover_jaamsim_exe()
 
 
 def _ensure_compiled(build_dir, plugins_dir=None, rebuild=False):
@@ -53,6 +53,9 @@ def _compile_spec_to_inputs(spec, out_prefix, args):
     if bundle_dir.exists():
         shutil.rmtree(bundle_dir)
     compile_models(spec, bundle_dir, seed=args.seed, replications=args.replications, profile=args.profile)
+    for item in bundle_dir.iterdir():
+        if item.is_file() and item.name not in ("process.xmi", "scenario.bpsim.xml", "accepted.json"):
+            shutil.copy2(item, out_prefix.parent / item.name)
     return bundle_dir / "process.xmi", bundle_dir / "scenario.bpsim.xml", args.scenario or "process"
 
 

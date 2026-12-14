@@ -1,0 +1,3 @@
+Create a stationary-arrival verification variant of the Wood Workshop 4.0 Baseline (S0) for queuing sanity check.
+
+Keep the entire S0 model identical (ParamsVec = [5, 0.55, 0.08, 12, 0.5, 4], ParamsMat = [[1, 3], [1, 2], [3, 5], [4, 6], [1, 2], [0.5, 1.5]], resources, Entity1 attributes, tasks, downtimes, displays, OpenTS operating schedule, and 15-day simulation with 3-day warm-up), EXCEPT replace the ArrivalTS non-stationary arrival process with a stationary exponential inter-arrival distribution of 3.0 minutes (20 panels/hour during shifts, matching the 160 panels per 8-hour working day average arrival rate of S0) at PanelArrival.

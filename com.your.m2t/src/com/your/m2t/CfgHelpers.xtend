@@ -49,6 +49,18 @@ package class CfgHelpers {
     else duration(text, e, numFeature, keyword, name)
   }
 
+  static def void exprOrTimeOrDist(StringBuilder text, EObject e, String exprFeature, String numFeature, String distFeature, String keyword, String name, Map<EObject, String> nameMap) {
+    val expr = value(e, exprFeature)
+    if (expr instanceof String && !(expr as String).trim.empty) line(text, name, keyword, quote((expr as String).trim))
+    else timeOrDist(text, e, numFeature, distFeature, keyword, name, nameMap)
+  }
+
+  static def Object intOrExpr(EObject e, String exprFeature, String intFeature) {
+    val expr = value(e, exprFeature)
+    if (expr instanceof String && !(expr as String).trim.empty) quote((expr as String).trim)
+    else value(e, intFeature)
+  }
+
   static def void reference(StringBuilder text, EObject e, String feature, String keyword, Map<EObject, String> nameMap) {
     line(text, nameMap.get(e), keyword, refName(value(e, feature), nameMap))
   }

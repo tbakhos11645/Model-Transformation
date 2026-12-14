@@ -19,7 +19,7 @@ SENDER_KINDS = {"send_task", "message_throw"}
 RECEIVER_KINDS = {"receive_task", "message_catch"}
 
 DISTRIBUTIONS = {
-    "uniform", "triangular", "normal", "truncated_normal", "exponential",
+    "uniform", "triangular", "normal", "truncated_normal", "exponential", "nonstat_exponential",
     "erlang", "gamma", "beta", "weibull", "lognormal", "poisson", "binomial",
     "discrete", "continuous",
 }
@@ -52,6 +52,11 @@ JSON_SCHEMA = {
         "properties": {"type": "array", "items": {"type": "object"}},
         "notes": {"type": "array", "items": {"type": "object"}},
         "groups": {"type": "array", "items": {"type": "object"}},
+        "external_files": {"type": "array", "items": {"type": "object"}},
+        "time_series": {"type": "array", "items": {"type": "object"}},
+        "sampling_distributions": {"type": "array", "items": {"type": "object"}},
+        "metrics": {"type": "array", "items": {"type": "object"}},
+        "displays": {"type": "array", "items": {"type": "object"}},
         "scenario": {"type": "object"},
     },
 }
@@ -102,11 +107,15 @@ def time_unit(u, default="s"):
     return unit
 
 
-def validate_time_spec(raw, what="duration", require_positive=False):
+def validate_time_spec(raw, what="duration", require_positive=False, allow_expr=False, known_ts=None):
     if number(raw):
         require(raw >= 0 and (not require_positive or raw > 0), f"{what} must be {'> 0' if require_positive else '>= 0'}")
         return {"kind": "constant", "value": raw, "unit": "s"}
     require(isinstance(raw, dict), f"Invalid TimeSpec in {what}")
+    if "expression" in raw:
+        require(allow_expr, f"Expression TimeSpec is not supported in {what}")
+        keys(raw, ["expression"], [], what)
+        return {"kind": "expression", "expression": safe_text(raw["expression"], f"{what} expression"), "unit": "s"}
     if "value" in raw:
         keys(raw, ["value"], ["unit"], what)
         v = raw["value"]
@@ -114,8 +123,34 @@ def validate_time_spec(raw, what="duration", require_positive=False):
         return {"kind": "constant", "value": v, "unit": time_unit(raw.get("unit"))}
     dist = raw.get("distribution")
     require(isinstance(dist, str) and dist in DISTRIBUTIONS, f"Unsupported distribution in {what}: {dist}")
+    if dist == "nonstat_exponential":
+        require(known_ts is not None, f"nonstat_exponential is only supported for arrivals in {what}")
+        keys(raw, ["distribution", "time_series"], [], what)
+        ts_id = raw["time_series"]
+        require(isinstance(ts_id, str) and ts_id in known_ts, f"Unknown time_series {ts_id} in {what}")
+        return {"kind": "nonstat_exponential", "time_series": ts_id, "unit": "s"}
     unit = time_unit(raw.get("unit"))
     if dist == "uniform":
+        has_expr = "min_expr" in raw or "max_expr" in raw
+        if has_expr:
+            require(allow_expr, f"Expression parameters in uniform are not supported in {what}")
+            lo_key = "min_expr" if "min_expr" in raw else "min"
+            hi_key = "max_expr" if "max_expr" in raw else "max"
+            keys(raw, ["distribution", lo_key, hi_key], ["unit"], what)
+            out = {"kind": "uniform", "unit": unit}
+            if lo_key == "min_expr":
+                out["min_expr"] = safe_text(raw["min_expr"], f"{what} min_expr")
+            else:
+                require(number(raw["min"]) and raw["min"] >= 0, f"Uniform min in {what} must be >= 0")
+                out["min"] = float(raw["min"])
+            if hi_key == "max_expr":
+                out["max_expr"] = safe_text(raw["max_expr"], f"{what} max_expr")
+            else:
+                require(number(raw["max"]) and raw["max"] > 0, f"Uniform max in {what} must be > 0")
+                out["max"] = float(raw["max"])
+            if "min" in out and "max" in out:
+                require(out["min"] < out["max"], f"Uniform in {what} requires min < max")
+            return out
         keys(raw, ["distribution", "min", "max"], ["unit"], what)
         lo, hi = raw["min"], raw["max"]
         require(number(lo) and number(hi) and 0 <= lo < hi, f"Uniform in {what} requires 0 <= min < max")
@@ -140,6 +175,10 @@ def validate_time_spec(raw, what="duration", require_positive=False):
                 f"TruncatedNormal in {what} requires std > 0 and 0 <= min < max")
         return {"kind": "truncated_normal", "mean": float(mean), "std": float(std), "min": float(lo), "max": float(hi), "unit": unit}
     if dist == "exponential":
+        if "mean_expr" in raw:
+            require(allow_expr, f"Expression parameters in exponential are not supported in {what}")
+            keys(raw, ["distribution", "mean_expr"], ["unit"], what)
+            return {"kind": "exponential", "mean_expr": safe_text(raw["mean_expr"], f"{what} mean_expr"), "unit": unit}
         keys(raw, ["distribution", "mean"], ["unit"], what)
         require(number(raw["mean"]) and raw["mean"] > 0, f"Exponential in {what} requires mean > 0")
         return {"kind": "exponential", "mean": float(raw["mean"]), "unit": unit}
@@ -150,6 +189,23 @@ def validate_time_spec(raw, what="duration", require_positive=False):
                 f"Erlang in {what} requires mean > 0 and integer k >= 1")
         return {"kind": "erlang", "mean": float(raw["mean"]), "k": k, "unit": unit}
     if dist in ("gamma", "beta", "weibull"):
+        if dist == "weibull" and ("shape_expr" in raw or "scale_expr" in raw):
+            require(allow_expr, f"Expression parameters in weibull are not supported in {what}")
+            sh_key = "shape_expr" if "shape_expr" in raw else "shape"
+            sc_key = "scale_expr" if "scale_expr" in raw else "scale"
+            keys(raw, ["distribution", sh_key, sc_key], ["unit"], what)
+            out = {"kind": "weibull", "unit": unit}
+            if sh_key == "shape_expr":
+                out["shape_expr"] = safe_text(raw["shape_expr"], f"{what} shape_expr")
+            else:
+                require(number(raw["shape"]) and raw["shape"] > 0, f"weibull shape in {what} must be > 0")
+                out["shape"] = float(raw["shape"])
+            if sc_key == "scale_expr":
+                out["scale_expr"] = safe_text(raw["scale_expr"], f"{what} scale_expr")
+            else:
+                require(number(raw["scale"]) and raw["scale"] > 0, f"weibull scale in {what} must be > 0")
+                out["scale"] = float(raw["scale"])
+            return out
         keys(raw, ["distribution", "shape", "scale"], ["unit"], what)
         require(number(raw["shape"]) and raw["shape"] > 0 and number(raw["scale"]) and raw["scale"] > 0,
                 f"{dist} in {what} requires shape > 0 and scale > 0")
@@ -265,6 +321,46 @@ def validate_baseline(spec):
     return {"mode": "baseline", "nodes": nodes, "incoming": incoming, "outgoing": outgoing, "start": starts[0]}
 
 
+def _validate_downtimes(raw_dts, owner_label, ids):
+    require(isinstance(raw_dts, list) and bool(raw_dts), f"downtimes on {owner_label} must be a non-empty list")
+    for dt in raw_dts:
+        keys(dt, ["id", "interval", "duration"], ["name", "mode", "working_time", "first"], f"downtime in {owner_label}")
+        dtid = dt["id"]
+        require(identifier(dtid) and dtid not in ids, f"Invalid or duplicate downtime id: {dtid}")
+        ids.add(dtid)
+        if "name" in dt:
+            safe_text(dt["name"], f"downtime name {dtid}")
+        mode = dt.get("mode", "forced")
+        require(mode in ("immediate", "forced"), f"Downtime {dtid} mode must be immediate or forced")
+        wt = dt.get("working_time", False)
+        require(type(wt) is bool, f"Downtime {dtid} working_time must be boolean")
+        if "first" in dt:
+            validate_time_spec(dt["first"], f"downtime {dtid} first", allow_expr=True)
+        validate_time_spec(dt["interval"], f"downtime {dtid} interval", require_positive=True, allow_expr=True)
+        validate_time_spec(dt["duration"], f"downtime {dtid} duration", require_positive=True, allow_expr=True)
+
+
+def _validate_set_properties(sp, top_props, owner_label):
+    require(isinstance(sp, list) and sp, f"set_properties on {owner_label} must be non-empty")
+    for entry in sp:
+        require(isinstance(entry, dict), f"Invalid set_properties entry on {owner_label}")
+        if set(entry) == {"expression"}:
+            safe_text(entry["expression"], f"set_properties expression on {owner_label}")
+        else:
+            keys(entry, ["name"], ["value", "expression"], f"set_properties on {owner_label}")
+            require(("value" in entry) != ("expression" in entry),
+                    f"set_properties entry on {owner_label} requires exactly one of value or expression")
+            pname = entry["name"]
+            require(pname in top_props, f"Unknown property {pname} in set_properties on {owner_label}")
+            if "expression" in entry:
+                safe_text(entry["expression"], f"property expression on {owner_label}")
+            else:
+                val = entry["value"]
+                require(number(val) or type(val) is bool or isinstance(val, str), f"Invalid property value on {owner_label}")
+                if isinstance(val, str):
+                    safe_text(val, f"property value on {owner_label}")
+
+
 def _closure(seed, edges, neighbor, boundary_map=None, reverse_boundary=None):
     seen = set(seed)
     pending = list(seed)
@@ -330,10 +426,12 @@ def _validate_graph_container(
         ids.add(k)
         opt_common = ["name"] + ([] if is_subprocess or kind == "boundary_timer" else ["lane"])
         if kind == "start":
-            opt = opt_common + ([] if is_subprocess else ["trigger"])
+            opt = opt_common + ([] if is_subprocess else ["trigger", "set_properties"])
             keys(n, ["id", "kind"], opt, f"start {k}")
             if n.get("trigger") is not None:
                 require(n["trigger"] == "message", f"Start trigger must be 'message' at {k}")
+            if "set_properties" in n:
+                _validate_set_properties(n["set_properties"], top_props, k)
         elif kind == "end":
             opt = opt_common + ([] if is_subprocess else ["trigger"])
             keys(n, ["id", "kind"], opt, f"end {k}")
@@ -343,17 +441,40 @@ def _validate_graph_container(
             if is_subprocess:
                 require(kind not in ("send_task", "receive_task"), f"{kind} inside subprocess is unsupported: {k}")
             keys(n, ["id", "kind"],
-                 opt_common + ["seconds", "duration", "capacity", "availability", "resources", "queue", "batch", "set_properties", "observe"],
+                 opt_common + [
+                     "seconds", "duration", "capacity", "capacity_expr", "execution_mode",
+                     "availability", "downtimes", "open_condition", "ignore_schedule",
+                     "resources", "queue", "batch", "set_properties", "observe", "statistics", "logger",
+                 ],
                  f"task {k}")
             require(not ("seconds" in n and "duration" in n), f"Specify either seconds or duration on {k}")
             if "seconds" in n:
-                validate_time_spec(n["seconds"], f"task {k} seconds")
+                validate_time_spec(n["seconds"], f"task {k} seconds", allow_expr=True)
             elif "duration" in n:
-                validate_time_spec(n["duration"], f"task {k} duration")
+                validate_time_spec(n["duration"], f"task {k} duration", allow_expr=True)
             cap = n.get("capacity", 1)
             require(type(cap) is int and 1 <= cap <= 10000, f"Task {k} capacity must be integer in 1..10000")
+            if "capacity_expr" in n:
+                safe_text(n["capacity_expr"], f"task {k} capacity_expr")
+            exec_mode = n.get("execution_mode", "auto")
+            require(exec_mode in ("auto", "server", "seize_release", "processor"),
+                    f"Task {k} execution_mode must be auto, server, seize_release, or processor")
             if "availability" in n:
                 require(number(n["availability"]) and 0 < n["availability"] <= 1.0, f"Task {k} availability must be in (0, 1]")
+            if "downtimes" in n:
+                require("availability" not in n, f"Task {k} cannot combine availability and downtimes")
+                _validate_downtimes(n["downtimes"], f"task {k}", ids)
+            if "open_condition" in n:
+                safe_text(n["open_condition"], f"task {k} open_condition")
+            if "ignore_schedule" in n:
+                require(type(n["ignore_schedule"]) is bool, f"task {k} ignore_schedule must be boolean")
+            if exec_mode == "server":
+                require("resources" not in n and cap == 1 and "capacity_expr" not in n,
+                        f"Task {k} with execution_mode=server cannot use resources or capacity > 1")
+            elif exec_mode == "seize_release":
+                require(bool(n.get("resources")) and cap == 1 and "capacity_expr" not in n
+                        and "availability" not in n and "downtimes" not in n,
+                        f"Task {k} with execution_mode=seize_release requires resources, capacity=1, and no downtime")
             if "resources" in n:
                 req_res = n["resources"]
                 require(isinstance(req_res, list), f"Task {k} resources must be a list")
@@ -364,7 +485,8 @@ def _validate_graph_container(
                     require(rid in top_resources and rid not in seen_r, f"Unknown or duplicate resource {rid} on {k}")
                     seen_r.add(rid)
                     qty = rr.get("quantity", 1)
-                    require(type(qty) is int and 1 <= qty <= top_resources[rid]["capacity"],
+                    r_info = top_resources[rid]
+                    require(type(qty) is int and 1 <= qty and (r_info["capacity_expr"] is not None or qty <= r_info["capacity"]),
                             f"Invalid resource quantity on {k} for {rid}")
             if "queue" in n:
                 q = n["queue"]
@@ -378,27 +500,46 @@ def _validate_graph_container(
             if "batch" in n:
                 require(kind != "receive_task", f"receive_task {k} cannot specify batch")
                 b = n["batch"]
-                keys(b, ["mode"], ["size"], f"batch on {k}")
+                keys(b, ["mode"], ["size", "size_expr"], f"batch on {k}")
                 require(b["mode"] in ("pack", "unpack"), f"batch.mode must be pack or unpack on {k}")
-                bs = b.get("size", 1)
-                require(type(bs) is int and bs >= 1, f"batch.size must be >= 1 on {k}")
-                require("resources" not in n and cap == 1 and "availability" not in n,
-                        f"Batching task {k} cannot combine resources, capacity > 1, or availability")
+                require(not ("size" in b and "size_expr" in b), f"Specify either batch.size or batch.size_expr on {k}")
+                if "size_expr" in b:
+                    safe_text(b["size_expr"], f"batch.size_expr on {k}")
+                else:
+                    bs = b.get("size", 1)
+                    require(type(bs) is int and bs >= 1, f"batch.size must be >= 1 on {k}")
+                require("resources" not in n and cap == 1 and "capacity_expr" not in n
+                        and "availability" not in n and "downtimes" not in n,
+                        f"Batching task {k} cannot combine resources, capacity > 1, or downtime")
             if "set_properties" in n:
-                sp = n["set_properties"]
-                require(isinstance(sp, list) and sp, f"set_properties on {k} must be non-empty")
-                for entry in sp:
-                    keys(entry, ["name", "value"], [], f"set_properties on {k}")
-                    pname = entry["name"]
-                    require(pname in top_props, f"Unknown property {pname} in set_properties on {k}")
-                    val = entry["value"]
-                    require(number(val) or type(val) is bool or isinstance(val, str), f"Invalid property value on {k}")
-                    if isinstance(val, str):
-                        safe_text(val, f"property value on {k}")
+                _validate_set_properties(n["set_properties"], top_props, k)
             if "observe" in n:
                 obs = n["observe"]
                 require(isinstance(obs, list) and all(o in ("processing_time", "queue_length") for o in obs),
                         f"observe on {k} supports processing_time and/or queue_length")
+            if "statistics" in n:
+                st = n["statistics"]
+                keys(st, ["expression"], ["id", "unit"], f"statistics on {k}")
+                if "id" in st:
+                    stid = st["id"]
+                    require(identifier(stid) and stid not in ids, f"Invalid or duplicate statistics id: {stid}")
+                    ids.add(stid)
+                safe_text(st["expression"], f"statistics expression on {k}")
+                require(st.get("unit", "DIMENSIONLESS") in ("TIME", "DIMENSIONLESS"),
+                        f"statistics unit on {k} must be TIME or DIMENSIONLESS")
+            if "logger" in n:
+                lg = n["logger"]
+                keys(lg, ["expressions"], ["id", "include_initialization"], f"logger on {k}")
+                if "id" in lg:
+                    lgid = lg["id"]
+                    require(identifier(lgid) and lgid not in ids, f"Invalid or duplicate logger id: {lgid}")
+                    ids.add(lgid)
+                exs = lg["expressions"]
+                require(isinstance(exs, list) and bool(exs), f"logger.expressions on {k} must be non-empty")
+                for ex in exs:
+                    safe_text(ex, f"logger expression on {k}")
+                if "include_initialization" in lg:
+                    require(type(lg["include_initialization"]) is bool, f"logger.include_initialization must be boolean on {k}")
         elif kind in ("xor", "parallel"):
             keys(n, ["id", "kind"], opt_common, f"{kind} {k}")
         elif kind == "timer_delay":
@@ -435,12 +576,16 @@ def _validate_graph_container(
         require(bool(linfo["members"]), f"Lane {lid} has no flow nodes")
 
     for f in raw_flows:
-        keys(f, ["id", "from", "to"], ["probability", "transfer_time"], f"flow in {container_label}")
+        keys(f, ["id", "from", "to"], ["probability", "condition", "default", "transfer_time"], f"flow in {container_label}")
         k = f["id"]
         require(identifier(k) and k not in ids, f"Invalid or duplicate flow id: {k}")
         require(all(identifier(f[x]) and f[x] in nodes for x in ("from", "to")), f"Unknown flow endpoint in {k}")
         if "transfer_time" in f:
-            validate_time_spec(f["transfer_time"], f"flow {k} transfer_time")
+            validate_time_spec(f["transfer_time"], f"flow {k} transfer_time", allow_expr=True)
+        if "condition" in f:
+            safe_text(f["condition"], f"flow {k} condition")
+        if "default" in f:
+            require(type(f["default"]) is bool, f"flow {k} default must be boolean")
         ids.add(k)
         outgoing[f["from"]].append(f)
         incoming[f["to"]].append(f)
@@ -477,11 +622,23 @@ def _validate_graph_container(
             require(is_fork or is_join, f"Parallel gateway {nid} must be fork (1 in, >=2 out) or join (>=2 in, 1 out)")
             require(all("probability" not in f for f in outs), f"Parallel gateway {nid} cannot take probabilities")
         elif kind == "xor" and len(outs) > 1:
-            weights = [f.get("probability") for f in outs]
-            require(all(number(v) and 0 <= v <= 1 for v in weights), f"Missing or invalid probability at xor {nid}")
-            require(abs(math.fsum(weights) - 1.0) <= 1e-9, f"Probabilities must sum to 1 at xor {nid}")
+            has_prob = any("probability" in f for f in outs)
+            has_cond = any("condition" in f or f.get("default") for f in outs)
+            require(not (has_prob and has_cond), f"xor {nid} cannot combine probabilities and conditions")
+            if has_cond:
+                defaults = [f for f in outs if f.get("default") is True]
+                require(len(defaults) == 1, f"Conditional xor {nid} requires exactly one default:true outgoing flow")
+                require("condition" not in defaults[0], f"Default flow at xor {nid} must not specify condition")
+                for f in outs:
+                    if f is not defaults[0]:
+                        require("condition" in f, f"Non-default flow {f['id']} at xor {nid} requires condition")
+            else:
+                weights = [f.get("probability") for f in outs]
+                require(all(number(v) and 0 <= v <= 1 for v in weights), f"Missing or invalid probability at xor {nid}")
+                require(abs(math.fsum(weights) - 1.0) <= 1e-9, f"Probabilities must sum to 1 at xor {nid}")
         else:
-            require(all("probability" not in f for f in outs), f"Probability outside exclusive split at {nid}")
+            require(all("probability" not in f and "condition" not in f and "default" not in f for f in outs),
+                    f"Routing attributes outside exclusive split at {nid}")
 
     require(_closure(starts, outgoing, "to", task_boundaries, None) == set(nodes), f"Unreachable nodes in {container_label}")
     require(_closure(ends, incoming, "from", None, reverse_boundary) == set(nodes),
@@ -519,30 +676,104 @@ def validate(spec, profile="full"):
         require("nodes" not in spec and "flows" not in spec and "lanes" not in spec,
                 "Cannot mix top-level nodes/flows/lanes with pools")
         keys(spec, ["status", "pools", "scenario"],
-             ["message_flows", "resources", "signals", "properties", "notes", "groups"], "specification")
+             ["message_flows", "resources", "signals", "properties", "notes", "groups",
+              "external_files", "time_series", "sampling_distributions", "metrics", "displays"], "specification")
     else:
         keys(spec, ["status", "nodes", "flows", "scenario"],
-             ["lanes", "resources", "signals", "properties", "notes", "groups"], "specification")
+             ["lanes", "resources", "signals", "properties", "notes", "groups",
+              "external_files", "time_series", "sampling_distributions", "metrics", "displays"], "specification")
     require(spec["status"] == "ready", "Unknown status")
 
     ids = {"Definitions", "Collab"}
     if not has_pools:
         ids.add("Process")
 
+    # External data files (FileToVector / FileToMatrix)
+    seen_files = set()
+    for ef in spec.get("external_files", []):
+        keys(ef, ["id", "kind", "file", "data"], [], "external_file")
+        eid = ef["id"]
+        require(identifier(eid) and eid not in ids, f"Invalid or duplicate external_file id: {eid}")
+        ids.add(eid)
+        ekind = ef["kind"]
+        require(ekind in ("vector", "matrix"), f"external_file {eid} kind must be vector or matrix")
+        fname = safe_text(ef["file"], f"external_file {eid} file")
+        require("/" not in fname and "\\" not in fname and ".." not in fname and ":" not in fname,
+                f"external_file {eid} file must be a relative filename")
+        require(fname not in seen_files, f"Duplicate external_file filename: {fname}")
+        seen_files.add(fname)
+        data = ef["data"]
+        if ekind == "vector":
+            require(isinstance(data, list) and bool(data) and all(number(x) for x in data),
+                    f"external_file {eid} vector data must be a non-empty list of numbers")
+        else:
+            require(isinstance(data, list) and bool(data)
+                    and all(isinstance(r, list) and bool(r) and all(number(x) for x in r) for r in data),
+                    f"external_file {eid} matrix data must be a non-empty 2D list of numbers")
+            require(len({len(r) for r in data}) == 1, f"external_file {eid} matrix rows must have equal length")
+
+    # TimeSeries
+    top_ts = {}
+    for ts in spec.get("time_series", []):
+        keys(ts, ["id", "points"], ["name", "unit", "cycle"], "time_series")
+        tsid = ts["id"]
+        require(identifier(tsid) and tsid not in ids, f"Invalid or duplicate time_series id: {tsid}")
+        ids.add(tsid)
+        if "name" in ts:
+            safe_text(ts["name"], f"time_series name {tsid}")
+        ts_unit = ts.get("unit", "DIMENSIONLESS")
+        require(ts_unit in ("DIMENSIONLESS", "TIME"), f"time_series {tsid} unit must be DIMENSIONLESS or TIME")
+        if "cycle" in ts:
+            c_spec = validate_time_spec(ts["cycle"], f"time_series {tsid} cycle")
+            require(to_seconds(c_spec) is not None, f"time_series {tsid} cycle must be a constant")
+        pts = ts["points"]
+        require(isinstance(pts, list) and len(pts) >= 2, f"time_series {tsid} requires at least 2 points")
+        prev_t = -1.0
+        for pt in pts:
+            keys(pt, ["time", "value"], [], f"time_series {tsid} point")
+            pt_spec = validate_time_spec(pt["time"], f"time_series {tsid} point time")
+            pt_sec = to_seconds(pt_spec)
+            require(pt_sec is not None and pt_sec >= prev_t, f"time_series {tsid} point times must be constant and non-decreasing")
+            prev_t = pt_sec
+            require(number(pt["value"]), f"time_series {tsid} point value must be numeric")
+        top_ts[tsid] = ts
+
+    # Standalone sampling distributions
+    for sd in spec.get("sampling_distributions", []):
+        keys(sd, ["id", "spec"], ["dimensionless"], "sampling_distribution")
+        sdid = sd["id"]
+        require(identifier(sdid) and sdid not in ids, f"Invalid or duplicate sampling_distribution id: {sdid}")
+        ids.add(sdid)
+        if "dimensionless" in sd:
+            require(type(sd["dimensionless"]) is bool, f"sampling_distribution {sdid} dimensionless must be boolean")
+        validate_time_spec(sd["spec"], f"sampling_distribution {sdid} spec", allow_expr=True)
+
     # Top-level resources
     top_resources = {}
     for res in spec.get("resources", []):
-        keys(res, ["id"], ["capacity", "availability"], "resource")
+        keys(res, ["id"], ["capacity", "capacity_expr", "mode", "availability", "downtimes"], "resource")
         rid = res["id"]
         require(identifier(rid) and rid not in ids, f"Invalid or duplicate resource id: {rid}")
         cap = res.get("capacity", 1)
         require(type(cap) is int and 1 <= cap <= 10000, f"Resource {rid} capacity must be in 1..10000")
+        cap_expr = res.get("capacity_expr")
+        if cap_expr is not None:
+            cap_expr = safe_text(cap_expr, f"resource {rid} capacity_expr")
+        rmode = res.get("mode", "resource")
+        require(rmode in ("resource", "unit", "pool"), f"Resource {rid} mode must be resource, unit, or pool")
         avail = res.get("availability")
         if avail is not None:
             require(number(avail) and 0 < avail <= 1.0, f"Resource {rid} availability must be in (0, 1]")
             require(cap <= 100, f"Resource {rid} with availability supports capacity <= 100")
+        if "downtimes" in res:
+            require(avail is None, f"Resource {rid} cannot combine availability and downtimes")
+            require(cap <= 100, f"Resource {rid} with downtimes supports capacity <= 100")
+            _validate_downtimes(res["downtimes"], f"resource {rid}", ids)
+        if rmode == "unit":
+            require(cap == 1 and cap_expr is None and avail is None and "downtimes" not in res,
+                    f"Resource {rid} with mode=unit requires capacity=1, no capacity_expr, and no downtime")
         ids.add(rid)
-        top_resources[rid] = {"id": rid, "capacity": cap, "availability": avail}
+        top_resources[rid] = {"id": rid, "capacity": cap, "capacity_expr": cap_expr, "mode": rmode, "availability": avail}
 
     # Top-level signals
     top_signals = set()
@@ -658,6 +889,64 @@ def validate(spec, profile="full"):
         require(len({node_owner[m] for m in members}) == 1,
                 f"Group {gid} members must belong to the same Process")
 
+    # Process-level metrics
+    for mt in spec.get("metrics", []):
+        keys(mt, ["id", "kind"], ["unit", "expression", "expressions", "interval", "include_initialization"], "metric")
+        mid = mt["id"]
+        require(identifier(mid) and mid not in ids, f"Invalid or duplicate metric id: {mid}")
+        ids.add(mid)
+        mk = mt["kind"]
+        require(mk in ("expression_statistics", "expression_logger", "custom_output"),
+                f"Metric {mid} kind must be expression_statistics, expression_logger, or custom_output")
+        if "unit" in mt:
+            require(mt["unit"] in ("TIME", "DIMENSIONLESS"), f"Metric {mid} unit must be TIME or DIMENSIONLESS")
+        if mk in ("expression_statistics", "custom_output"):
+            require("expression" in mt, f"Metric {mid} requires expression")
+            safe_text(mt["expression"], f"metric {mid} expression")
+        else:
+            if "expression" in mt:
+                safe_text(mt["expression"], f"metric {mid} expression")
+            elif "expressions" in mt:
+                require(isinstance(mt["expressions"], list) and bool(mt["expressions"]),
+                        f"Metric {mid} expressions must be non-empty")
+                for ex in mt["expressions"]:
+                    safe_text(ex, f"metric {mid} expression")
+            else:
+                require(False, f"Metric {mid} requires expression or expressions")
+            if "interval" in mt:
+                c_spec = validate_time_spec(mt["interval"], f"metric {mid} interval")
+                require(to_seconds(c_spec) is not None, f"Metric {mid} interval must be constant")
+            if "include_initialization" in mt:
+                require(type(mt["include_initialization"]) is bool, f"Metric {mid} include_initialization must be boolean")
+
+    # Dashboard displays
+    for disp in spec.get("displays", []):
+        keys(disp, ["id", "kind"], ["title", "expression", "expressions", "format", "true_colour", "false_colour"], "display")
+        did = disp["id"]
+        require(identifier(did) and did not in ids, f"Invalid or duplicate display id: {did}")
+        ids.add(did)
+        dk = disp["kind"]
+        require(dk in ("graph", "bar_gauge", "boolean_indicator", "text"),
+                f"Display {did} kind must be graph, bar_gauge, boolean_indicator, or text")
+        if dk == "graph":
+            exs = disp.get("expressions")
+            require(isinstance(exs, list) and bool(exs), f"Graph display {did} requires non-empty expressions")
+            for ex in exs:
+                safe_text(ex, f"graph display {did} expression")
+            if "title" in disp:
+                safe_text(disp["title"], f"graph display {did} title")
+        elif dk in ("bar_gauge", "boolean_indicator"):
+            require("expression" in disp, f"Display {did} requires expression")
+            safe_text(disp["expression"], f"display {did} expression")
+            for ckey in ("true_colour", "false_colour"):
+                if ckey in disp:
+                    safe_text(disp[ckey], f"display {did} {ckey}")
+        elif dk == "text":
+            require("format" in disp, f"Text display {did} requires format")
+            safe_text(disp["format"], f"text display {did} format")
+            if "expression" in disp:
+                safe_text(disp["expression"], f"text display {did} expression")
+
     # Scenario settings
     sc = spec["scenario"]
     require(isinstance(sc, dict), "scenario must be an object")
@@ -667,7 +956,7 @@ def validate(spec, profile="full"):
                 "Interval must be positive and horizon must include the first arrival")
         require(type(count) is int and 1 <= count <= MAX_INT32, "Count must be a positive JaamSim integer")
     else:
-        keys(sc, ["duration"], ["warmup", "inter_arrival", "arrivals", "count", "counts", "trace_output"], "scenario")
+        keys(sc, ["duration"], ["warmup", "inter_arrival", "arrivals", "count", "counts", "trace_output", "operating_schedule"], "scenario")
         dur_spec = validate_time_spec(sc["duration"], "scenario duration", require_positive=True)
         dur_sec = to_seconds(dur_spec)
         require(dur_sec is not None and dur_sec > 0, "scenario duration must be a positive constant")
@@ -677,6 +966,13 @@ def validate(spec, profile="full"):
             require(w_sec is not None and 0 <= w_sec < dur_sec, "scenario warmup must be constant in [0, duration)")
         if "trace_output" in sc:
             require(type(sc["trace_output"]) is bool, "scenario.trace_output must be boolean")
+        if "operating_schedule" in sc:
+            osched = sc["operating_schedule"]
+            keys(osched, ["time_series"], ["min_open"], "scenario operating_schedule")
+            require(isinstance(osched["time_series"], str) and osched["time_series"] in top_ts,
+                    f"Unknown time_series in operating_schedule: {osched['time_series']}")
+            if "min_open" in osched:
+                require(number(osched["min_open"]), "operating_schedule.min_open must be numeric")
         if "count" in sc:
             require(type(sc["count"]) is int and 1 <= sc["count"] <= MAX_INT32, "scenario.count must be in 1..2147483647")
         if "counts" in sc:
@@ -686,14 +982,14 @@ def validate(spec, profile="full"):
                         f"Invalid scenario.counts entry for {sid}")
         if len(non_msg_starts) == 1 and "inter_arrival" in sc:
             require("arrivals" not in sc, "Specify either inter_arrival or arrivals, not both")
-            validate_time_spec(sc["inter_arrival"], "scenario inter_arrival", require_positive=True)
+            validate_time_spec(sc["inter_arrival"], "scenario inter_arrival", require_positive=True, known_ts=top_ts)
         else:
             require("arrivals" in sc and isinstance(sc["arrivals"], dict),
                     "scenario requires arrivals map for every non-message start")
             require(set(sc["arrivals"]) == set(non_msg_starts),
                     f"scenario.arrivals must match non-message starts {non_msg_starts}")
             for sid, ts in sc["arrivals"].items():
-                validate_time_spec(ts, f"scenario arrivals[{sid}]", require_positive=True)
+                validate_time_spec(ts, f"scenario arrivals[{sid}]", require_positive=True, known_ts=top_ts)
 
     return {
         "mode": "full",
@@ -705,4 +1001,5 @@ def validate(spec, profile="full"):
         "top_resources": top_resources,
         "top_signals": top_signals,
         "top_props": top_props,
+        "top_ts": top_ts,
     }

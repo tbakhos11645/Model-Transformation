@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from jaamsim_kpi import parse_rep, summarize_kpis
+from jaamsim_kpi import discover_jaamsim_exe, parse_rep, stage_cfg_with_data_files, summarize_kpis
 
 
 def discover_cfgs(build_dir):
@@ -34,11 +34,7 @@ def discover_cfgs(build_dir):
 
 
 def run_jaamsim_cfg(exe, src_cfg, work_dir, timeout_sec=20):
-    dst = work_dir / src_cfg.name
-    txt = src_cfg.read_text(encoding="utf-8")
-    if "PrintReport" not in txt:
-        txt += "\nSimulation PrintReport { TRUE }\n"
-    dst.write_text(txt, encoding="utf-8")
+    dst = stage_cfg_with_data_files(src_cfg, work_dir)
     res = subprocess.run([str(exe), "-h", str(dst.resolve())], capture_output=True, text=True, timeout=timeout_sec)
     log_file = dst.with_suffix(".log")
     rep_file = dst.with_suffix(".rep")
@@ -52,7 +48,7 @@ def run_jaamsim_cfg(exe, src_cfg, work_dir, timeout_sec=20):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cfgs", nargs="*", type=Path)
-    p.add_argument("--jaamsim", type=Path, default=Path(os.environ.get("JAAMSIM_EXE", r"C:\Users\antoi\Desktop\JaamSim2025-10.exe")))
+    p.add_argument("--jaamsim", type=Path, default=discover_jaamsim_exe())
     p.add_argument("--build-dir", type=Path)
     p.add_argument("--kpis", action="store_true")
     p.add_argument("--timeout", type=int, default=20)

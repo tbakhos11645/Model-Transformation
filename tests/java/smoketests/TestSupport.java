@@ -134,7 +134,7 @@ public final class TestSupport {
                 check(declared.add(n), "Duplicate CFG name " + n);
             }
         }
-        var references = Pattern.compile("(?m)^\\S+ (?:NextComponent|NextComponentList|WaitQueue|PrototypeEntity|PrototypeEntityContainer|ContainerQueue|NextForContainers|RenegeDestination|ResourcePool|ResourceList|ImmediateMaintenanceList|ForcedMaintenanceList|TargetComponentList|WaitQueueList|TargetSignalThreshold|OperatingThresholdList|List) \\{ ([^}]+) }").matcher(cfg);
+        var references = Pattern.compile("(?m)^\\S+ (?:NextComponent|NextComponentList|WaitQueue|PrototypeEntity|PrototypeEntityContainer|ContainerQueue|NextForContainers|RenegeDestination|ResourcePool|ResourceList|ImmediateMaintenanceList|ForcedMaintenanceList|TargetComponentList|WaitQueueList|TargetSignalThreshold|OperatingThresholdList|List|TimeSeries|ExpectedArrivals|IntervalWorkingEntity) \\{ ([^}]+) }").matcher(cfg);
         while (references.find()) {
             for (String n : references.group(1).trim().split("\\s+")) {
                 check(declared.contains(n), "Missing CFG declaration " + n);

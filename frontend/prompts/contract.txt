@@ -34,28 +34,35 @@ Actors & Lanes inside a Process/Pool:
   limits or downtime/availability are explicitly stated.
 
 Supported node kinds:
-- "start" (optional "trigger":"message" in multi-pool), "end" (optional "trigger":"message")
+- "start" (optional "trigger":"message" in multi-pool, optional "set_properties"), "end" (optional "trigger":"message")
 - Tasks: "task", "user_task", "service_task", "manual_task", "send_task", "receive_task"
-  Optional fields: "duration" (TimeSpec) or "seconds", "lane", "capacity" (int >= 1),
-  "availability" (0..1], "resources": [{"id":"Res","quantity":1}],
+  Optional fields: "duration" (TimeSpec) or "seconds", "lane", "capacity" (int >= 1), "capacity_expr" (str),
+  "execution_mode" ("auto"|"server"|"seize_release"|"processor"),
+  "availability" (0..1], "downtimes" ([{"id","mode":"immediate"|"forced","working_time":bool,"first","interval","duration"}]),
+  "open_condition" (JaamSim expression string for ExpressionThreshold WIP gating), "ignore_schedule" (bool),
+  "resources": [{"id":"Res","quantity":1}],
   "queue": {"fifo":bool, "max_length":int, "priority":number},
-  "batch": {"mode":"pack"|"unpack", "size":int},
-  "set_properties": [{"name":"...","value":...}],
-  "observe": ["processing_time"|"queue_length"]
-- Gateways: "xor" (every outgoing flow of a split needs "probability" summing to 1; merges take
-  no probabilities), "parallel" (fork: 1 in, >=2 out; join: >=2 in, 1 out)
+  "batch": {"mode":"pack"|"unpack", "size":int or "size_expr":str},
+  "set_properties": [{"name":"...","value":...| "expression":"..."} or {"expression":"..."}],
+  "observe": ["processing_time"|"queue_length"],
+  "statistics": {"id":"...","expression":"...","unit":"TIME"|"DIMENSIONLESS"},
+  "logger": {"id":"...","expressions":["..."],"include_initialization":bool}
+- Gateways: "xor" (multi-output split uses either "probability" on every outgoing flow summing to 1, OR conditional
+  routing with "condition":"<JaamSim expr>" on non-default flows and "default":true on one flow; merges take neither),
+  "parallel" (fork: 1 in, >=2 out; join: >=2 in, 1 out)
 - Events & hierarchy: "timer_delay" ("duration":TimeSpec), "boundary_timer" ("attached_to":"TaskId",
   "duration":TimeSpec — interrupting queue reneging only), "signal_throw"/"signal_catch" ("signal":"SigId"),
   "message_throw", "message_catch", "subprocess" (nested "nodes" & "flows"; max 1 nesting level)
 
 TimeSpec values (used for task duration, inter_arrival, transfer_time, delay, warmup):
-- Plain number (seconds) or {"value":N,"unit":"ms"|"s"|"min"|"hour"|"day"}
-- Stochastic distributions (with optional "unit"):
+- Plain number (seconds), {"value":N,"unit":"ms"|"s"|"min"|"hour"|"day"}, or {"expression":"<JaamSim expr>"}
+- Stochastic distributions (with optional "unit"; uniform/exponential/weibull also allow *_expr bounds/params):
   - {"distribution":"uniform","min":...,"max":...}
   - {"distribution":"triangular","min":...,"mode":...,"max":...}
   - {"distribution":"normal","mean":...,"std":...}
   - {"distribution":"truncated_normal","mean":...,"std":...,"min":...,"max":...}
   - {"distribution":"exponential","mean":...}
+  - {"distribution":"nonstat_exponential","time_series":"<TS_Id>"} (arrivals only)
   - {"distribution":"erlang","mean":...,"k":int}
   - {"distribution":"gamma","shape":...,"scale":...}
   - {"distribution":"beta","shape":...,"scale":...}
@@ -66,19 +73,24 @@ TimeSpec values (used for task duration, inter_arrival, transfer_time, delay, wa
   - {"distribution":"discrete"|"continuous","points":[{"value":...,"probability":...},...]}
 
 Top-level optional arrays:
-- "resources": [{"id":"Bench","capacity":3,"availability":0.9}]
+- "resources": [{"id":"Bench","capacity":3,"capacity_expr":"...","mode":"resource"|"unit"|"pool","availability":0.9,"downtimes":[...]}]
 - "signals": ["Approved"]
 - "properties": [{"name":"Priority","initial":1}]
+- "external_files": [{"id":"ParamsVec","kind":"vector"|"matrix","file":"params.txt","data":[...]}]
+- "time_series": [{"id":"ArrivalTS","unit":"DIMENSIONLESS"|"TIME","cycle":TimeSpec,"points":[{"time":TimeSpec,"value":number},...]}]
+- "sampling_distributions": [{"id":"SizeDist","dimensionless":true,"spec":TimeSpec}]
+- "metrics": [{"id":"WIPStats","kind":"expression_statistics"|"expression_logger"|"custom_output","unit":"TIME"|"DIMENSIONLESS","expression":"..."|"expressions":[...]}]
+- "displays": [{"id":"QueueGraph","kind":"graph"|"bar_gauge"|"boolean_indicator"|"text","title":"...","expression":"..."|"expressions":[...],"format":"..."}]
 - "notes": [{"text":"...","attached_to":"TaskId"}]
 - "groups": [{"id":"Cell","members":["Node1","Node2"]}]
 
 Scenario object:
 - {"duration":TimeSpec, "inter_arrival":TimeSpec (or "arrivals":{"StartId":TimeSpec}),
-   optional "warmup":TimeSpec, "count":int (or "counts":{"StartId":int}), "trace_output":bool}
+   optional "warmup":TimeSpec, "count":int (or "counts":{"StartId":int}), "trace_output":bool,
+   optional "operating_schedule":{"time_series":"<TS_Id>","min_open":0.5}}
 
 Unsupported features (always return {"status":"unsupported","issues":[...]}):
-- Routing probabilities or branches that depend on visit count, entity state, or custom formulas
-- Arbitrary scripts, external programs, file I/O, or fluid components
-- Non-interrupting boundary events, calendar schedules, inclusive/complex gateways, nested subprocesses (>1 level)
+- Arbitrary scripts, external programs, or fluid components
+- Non-interrupting boundary events, inclusive/complex gateways, nested subprocesses (>1 level)
 - Resource-less or infinite/negative durations where finite values are required
 Do not silently simplify unsupported behavior into an easier case.

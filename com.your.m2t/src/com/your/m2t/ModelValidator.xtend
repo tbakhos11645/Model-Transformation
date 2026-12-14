@@ -8,10 +8,34 @@ import static com.your.m2t.CfgHelpers.*
 
 /** Validates JaamSim semantic entities and distribution references before CFG generation. */
 package class ModelValidator {
-  static def void validateDistributions(List<EObject> entities, List<EObject> distributions) {
+  static def void validateDistributions(List<EObject> entities, List<EObject> distributions, Map<EObject, String> nameMap) {
+    val exprTexts = new java.util.ArrayList<String>
+    for (e : entities) {
+      for (f : #["choice", "expression", "sampleValue", "dataSource", "serviceTimeExpr", "durationExpr", "travelTimeExpr", "capacityExpr", "numberToPackExpr"]) {
+        val v = value(e, f)
+        if (v instanceof String && !(v as String).trim.empty) exprTexts.add(v as String)
+      }
+      exprTexts.addAll(assignExpressions(e))
+      exprTexts.addAll(exprBodies(e, "dataSources"))
+      exprTexts.addAll(loggerTraces(e))
+      val cos = value(e, "customOutputs") as List<EObject>
+      if (cos !== null) for (co : cos) {
+        val exp = value(co, "exp") as EObject
+        if (exp !== null) {
+          val b = value(exp, "body")
+          if (b instanceof String) exprTexts.add(b)
+        }
+      }
+    }
     for (d : distributions) {
+      if (value(d, "kind").toString == "NONSTAT_EXPONENTIAL") {
+        refName(value(d, "expectedArrivalsRef"), nameMap)
+      }
       val branchRefs = entities.filter[eClass.name == "Branch" && value(it, "choiceDistribution") === d].size
+      val distToken = "[" + nameMap.get(d) + "]"
+      val exprRefs = exprTexts.filter[contains(distToken)].size
       val distRefCount = branchRefs
+        + exprRefs
         + entities.filter[eClass.name == "EntityGenerator" && (value(it, "firstArrivalDistribution") === d || value(it, "interArrivalDistribution") === d)].size
         + entities.filter[eClass.name == "Server" && value(it, "serviceTimeDistribution") === d].size
         + entities.filter[eClass.name == "EntityProcessor" && value(it, "serviceTimeDistribution") === d].size
@@ -67,20 +91,42 @@ package class ModelValidator {
         if (number(e, "entitiesPerArrival") <= 0)
           throw new IllegalArgumentException("Generator requires positive entitiesPerArrival")
       }
+      case "FileToVector",
+      case "FileToMatrix": {
+        val fn = value(e, "fileName")
+        if (fn === null || fn.toString.trim.empty) throw new IllegalArgumentException(e.eClass.name + " requires fileName")
+        quote(fn.toString.trim)
+      }
+      case "TimeSeries": {
+        val vl = value(e, "valueList")
+        if (vl === null || vl.toString.trim.empty) throw new IllegalArgumentException("TimeSeries requires valueList")
+        number(e, "cycleTime")
+      }
+      case "TimeSeriesThreshold": {
+        refName(value(e, "timeSeriesRef"), nameMap)
+        coordinate(e, "minOpenLimit")
+      }
       case "EntityDelay": {
         refName(value(e, "nextComponent"), nameMap)
-        val durDist = value(e, "durationDistribution")
-        if (durDist !== null) refName(durDist, nameMap) else number(e, "duration")
+        val dex = value(e, "durationExpr")
+        if (dex instanceof String && !(dex as String).trim.empty) quote((dex as String).trim)
+        else {
+          val durDist = value(e, "durationDistribution")
+          if (durDist !== null) refName(durDist, nameMap) else number(e, "duration")
+        }
       }
       case "Resource": {
-        if (coordinate(e, "capacity") < 1) throw new IllegalArgumentException("Resource capacity must be >= 1")
+        val cex = value(e, "capacityExpr")
+        if (cex instanceof String && !(cex as String).trim.empty) quote((cex as String).trim)
+        else if (coordinate(e, "capacity") < 1) throw new IllegalArgumentException("Resource capacity must be >= 1")
       }
       case "ResourceUnit": {
-        refName(value(e, "resourcePool"), nameMap)
+        if (value(e, "resourcePool") !== null) refName(value(e, "resourcePool"), nameMap)
         validateRefList(e, "immediateMaintenanceList", nameMap)
         validateRefList(e, "forcedMaintenanceList", nameMap)
       }
       case "DowntimeEntity": {
+        if (value(e, "intervalWorkingEntity") !== null) refName(value(e, "intervalWorkingEntity"), nameMap)
         val fDist = value(e, "firstDowntimeDistribution")
         if (fDist !== null) refName(fDist, nameMap) else number(e, "firstDowntime")
         val iDist = value(e, "intervalDistribution")
@@ -96,10 +142,15 @@ package class ModelValidator {
         if (!(queue instanceof EObject) || (queue as EObject).eClass.name != "Queue")
           throw new IllegalArgumentException("Server.waitQueue must reference a Queue")
         refName(value(e, "nextComponent"), nameMap)
-        val srvDist = value(e, "serviceTimeDistribution")
-        if (srvDist !== null) refName(srvDist, nameMap) else number(e, "serviceTime")
+        val sex = value(e, "serviceTimeExpr")
+        if (sex instanceof String && !(sex as String).trim.empty) quote((sex as String).trim)
+        else {
+          val srvDist = value(e, "serviceTimeDistribution")
+          if (srvDist !== null) refName(srvDist, nameMap) else number(e, "serviceTime")
+        }
         validateRefList(e, "immediateMaintenanceList", nameMap)
         validateRefList(e, "forcedMaintenanceList", nameMap)
+        validateRefList(e, "operatingThresholdList", nameMap)
       }
       case "EntityProcessor": {
         val queue = value(e, "waitQueue")
@@ -107,9 +158,15 @@ package class ModelValidator {
         if (!(queue instanceof EObject) || (queue as EObject).eClass.name != "Queue")
           throw new IllegalArgumentException("EntityProcessor.waitQueue must reference a Queue")
         refName(value(e, "nextComponent"), nameMap)
-        if (coordinate(e, "capacity") < 1) throw new IllegalArgumentException("EntityProcessor capacity must be >= 1")
-        val srvDist = value(e, "serviceTimeDistribution")
-        if (srvDist !== null) refName(srvDist, nameMap) else number(e, "duration")
+        val cex = value(e, "capacityExpr")
+        if (cex instanceof String && !(cex as String).trim.empty) quote((cex as String).trim)
+        else if (coordinate(e, "capacity") < 1) throw new IllegalArgumentException("EntityProcessor capacity must be >= 1")
+        val sex = value(e, "serviceTimeExpr")
+        if (sex instanceof String && !(sex as String).trim.empty) quote((sex as String).trim)
+        else {
+          val srvDist = value(e, "serviceTimeDistribution")
+          if (srvDist !== null) refName(srvDist, nameMap) else number(e, "duration")
+        }
         val resList = value(e, "resourceList") as List<?>
         if (resList !== null && !resList.empty) {
           resList.forEach[refName(it, nameMap)]
@@ -119,6 +176,7 @@ package class ModelValidator {
         }
         validateRefList(e, "immediateMaintenanceList", nameMap)
         validateRefList(e, "forcedMaintenanceList", nameMap)
+        validateRefList(e, "operatingThresholdList", nameMap)
       }
       case "Seize": {
         val queue = value(e, "waitQueue")
@@ -131,6 +189,7 @@ package class ModelValidator {
         resList.forEach[refName(it, nameMap)]
         val units = value(e, "numberOfUnits")
         if (units === null || units.toString.trim.empty) throw new IllegalArgumentException("Seize requires NumberOfUnits")
+        validateRefList(e, "operatingThresholdList", nameMap)
       }
       case "Release": {
         refName(value(e, "nextComponent"), nameMap)
@@ -142,8 +201,12 @@ package class ModelValidator {
       }
       case "EntityConveyor": {
         refName(value(e, "nextComponent"), nameMap)
-        val trDist = value(e, "travelTimeDistribution")
-        if (trDist !== null) refName(trDist, nameMap) else number(e, "travelTime")
+        val tex = value(e, "travelTimeExpr")
+        if (tex instanceof String && !(tex as String).trim.empty) quote((tex as String).trim)
+        else {
+          val trDist = value(e, "travelTimeDistribution")
+          if (trDist !== null) refName(trDist, nameMap) else number(e, "travelTime")
+        }
       }
       case "Queue": {
         val rDest = value(e, "renegeDestination")
@@ -226,9 +289,16 @@ package class ModelValidator {
         refName(proto, nameMap)
         if (!(proto instanceof EObject) || (proto as EObject).eClass.name != "EntityContainer")
           throw new IllegalArgumentException("Pack.prototypeContainer must reference an EntityContainer")
-        if (coordinate(e, "numberToPack") < 1) throw new IllegalArgumentException("Pack numberToPack must be >= 1")
-        val stDist = value(e, "serviceTimeDistribution")
-        if (stDist !== null) refName(stDist, nameMap) else number(e, "serviceTime")
+        val pex = value(e, "numberToPackExpr")
+        if (pex instanceof String && !(pex as String).trim.empty) quote((pex as String).trim)
+        else if (coordinate(e, "numberToPack") < 1) throw new IllegalArgumentException("Pack numberToPack must be >= 1")
+        val sex = value(e, "serviceTimeExpr")
+        if (sex instanceof String && !(sex as String).trim.empty) quote((sex as String).trim)
+        else {
+          val stDist = value(e, "serviceTimeDistribution")
+          if (stDist !== null) refName(stDist, nameMap) else number(e, "serviceTime")
+        }
+        validateRefList(e, "operatingThresholdList", nameMap)
       }
       case "Unpack": {
         refName(value(e, "nextComponent"), nameMap)
@@ -236,8 +306,13 @@ package class ModelValidator {
         refName(queue, nameMap)
         if (!(queue instanceof EObject) || (queue as EObject).eClass.name != "Queue")
           throw new IllegalArgumentException("Unpack.waitQueue must reference a Queue")
-        val stDist = value(e, "serviceTimeDistribution")
-        if (stDist !== null) refName(stDist, nameMap) else number(e, "serviceTime")
+        val sex = value(e, "serviceTimeExpr")
+        if (sex instanceof String && !(sex as String).trim.empty) quote((sex as String).trim)
+        else {
+          val stDist = value(e, "serviceTimeDistribution")
+          if (stDist !== null) refName(stDist, nameMap) else number(e, "serviceTime")
+        }
+        validateRefList(e, "operatingThresholdList", nameMap)
       }
       case "AddTo": {
         refName(value(e, "nextComponent"), nameMap)
@@ -299,9 +374,25 @@ package class ModelValidator {
         members.forEach[refName(it, nameMap)]
       }
       case "Text": {
+        val ds = value(e, "dataSource")
+        if (ds instanceof String && !(ds as String).trim.empty) quote((ds as String).trim)
         val txt = value(e, "text")
         if (txt === null || txt.toString.trim.empty) throw new IllegalArgumentException("Text requires Format text")
         quote(txt.toString.trim)
+      }
+      case "Graph": {
+        val ds = exprBodies(e, "dataSources")
+        if (ds.empty) throw new IllegalArgumentException("Graph requires DataSource expressions")
+        for (ex : ds) {
+          if (ex.empty) throw new IllegalArgumentException("Graph DataSource cannot be blank")
+          quote(ex)
+        }
+      }
+      case "BarGauge",
+      case "BooleanIndicator": {
+        val expr = value(e, "expression")
+        if (expr === null || expr.toString.trim.empty) throw new IllegalArgumentException(e.eClass.name + " requires expression")
+        quote(expr.toString.trim)
       }
       case "Branch": {
         val targets = value(e, "nextComponentList") as List<?>

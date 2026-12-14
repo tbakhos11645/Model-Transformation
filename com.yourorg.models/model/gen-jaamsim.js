@@ -30,7 +30,8 @@ const enums = {
   DistributionKind: ['UNIFORM','TRIANGULAR','NORMAL','EXPONENTIAL','ERLANG','GAMMA','BETA',
                      'WEIBULL','LOGNORMAL','LOGLOGISTIC','DISCRETE','CONTINUOUS',
                      'POISSON','BINOMIAL','NEGATIVE_BINOMIAL','GEOMETRIC','STUDENT_T',
-                     'CHI_SQUARED','F_DISTRIBUTION','PEARSON3','GUMBEL','BERNOULLI','CHOICE'],
+                     'CHI_SQUARED','F_DISTRIBUTION','PEARSON3','GUMBEL','BERNOULLI','CHOICE',
+                     'NONSTAT_EXPONENTIAL'],
 };
 
 // ================= class registry =================
@@ -53,8 +54,9 @@ def('SimulationModel', null,
   [['name','S'],['description','S']],
   [['simulation','Simulation',1],['units','Unit',-1],['entities','Entity',-1],
    ['components','Component',-1],['distributions','Distribution',-1],['resources','Resource',-1],
-   ['resourcePools','ResourcePool',-1],['downtimes','DowntimeEntity',-1],
-   ['thresholds','Threshold',-1],['groups','Group',-1],['annotations','Text',-1],
+   ['resourcePools','ResourcePool',-1],['resourceUnits','ResourceUnit',-1],['downtimes','DowntimeEntity',-1],
+   ['thresholds','Threshold',-1],['timeSeries','TimeSeries',-1],['dataFiles','FileToArray',-1],
+   ['displays','DisplayEntity',-1],['groups','Group',-1],['annotations','Text',-1],
    ['loggers','ExpressionLogger',-1],['expressionStats','ExpressionStatistics',-1],
    ['views','View',-1],['subModels','SubModel',-1]]);
 
@@ -83,7 +85,7 @@ defAbs('LinkedComponent', 'Component', [], [['nextComponent','Component',1]]);
 def('SimEntity', 'DisplayEntity',
   [['initialState','E:SimEntityState'],['defaultStates','E:SimEntityState']], []);
 
-defAbs('ProcessComponent', 'LinkedComponent', [], []);
+defAbs('ProcessComponent', 'LinkedComponent', [], [['operatingThresholdList','Threshold',-1]]);
 
 def('EntityGenerator', 'ProcessComponent',
   [['firstArrivalTime','D'],['interArrivalTime','D'],['entitiesPerArrival','I'],['maxNumber','I']],
@@ -94,14 +96,14 @@ def('Queue', 'ProcessComponent',
    ['renegeTime','D'],['renegeCondition','S'],['maxValidLength','I']],
   [['renegeDestination','ProcessComponent',1],['renegeTimeDistribution','Distribution',1]]);
 
-def('EntityConveyor', 'ProcessComponent', [['travelTime','D']], [['travelTimeDistribution','Distribution',1]]);
-def('Server', 'ProcessComponent', [['serviceTime','D']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
+def('EntityConveyor', 'ProcessComponent', [['travelTime','D'],['travelTimeExpr','S']], [['travelTimeDistribution','Distribution',1]]);
+def('Server', 'ProcessComponent', [['serviceTime','D'],['serviceTimeExpr','S']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
 def('EntitySink', 'ProcessComponent', [], []);
 
 def('Branch', 'ProcessComponent', [['choice','S']], [['nextComponentList','ProcessComponent',-1],['choiceDistribution','Distribution',1]]);
 def('BranchCondition', null, [], [['condition','Expression',1],['target','ProcessComponent',1]]);
 
-def('Resource', 'DisplayEntity', [['capacity','I']], [['units','ResourceUnit',-1]]);
+def('Resource', 'DisplayEntity', [['capacity','I'],['capacityExpr','S']], [['units','ResourceUnit',-1]]);
 def('ResourceUnit', 'DisplayEntity', [['available','B']], [['assignedTo','SimEntity',1],['resourcePool','ResourcePool',1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
 def('ResourcePool', 'DisplayEntity', [], [['resources','ResourceUnit',-1]]);
 
@@ -109,8 +111,8 @@ def('Seize', 'ProcessComponent', [['numberOfUnits','S']], [['requiredUnits','Res
 def('Release', 'ProcessComponent', [['numberOfUnits','S']], [['releasedUnits','ResourceUnit',-1],['resourceList','DisplayEntity',-1]]);
 
 def('Distribution', 'Entity',
-  [['kind','E:DistributionKind'],['unit','E:UnitType']], [['parameters','DistributionParameter',-1]]);
-def('DistributionParameter', null, [['name','S'],['value','D'],['unit','E:UnitType']], []);
+  [['kind','E:DistributionKind'],['unit','E:UnitType']], [['parameters','DistributionParameter',-1],['expectedArrivalsRef','TimeSeries',1]]);
+def('DistributionParameter', null, [['name','S'],['value','D'],['unit','E:UnitType'],['expression','S']], []);
 
 def('Region', 'Entity', [], []);
 def('DisplayModel', 'Entity', [], []);
@@ -129,7 +131,7 @@ def('Polyline', 'AbstractShape', [['points','S'],['closed','B']], []);
 def('Arrow', 'DisplayEntity', [['points','S'],['lineColour','S'],['lineWidth','I']], []);
 def('Image', 'AbstractShape', [['imageFile','S'],['transparent','B']], []);
 defAbs('TextBasics', 'AbstractShape',
-  [['text','S'],['textColour','S'],['fontName','S'],['textHeight','D']], []);
+  [['text','S'],['textColour','S'],['fontName','S'],['textHeight','D'],['dataSource','S']], []);
 def('Text', 'TextBasics', [], []);
 def('EntityLabel', 'TextBasics', [['entity','S'],['format','S']], []);
 defAbs('OverlayEntity', 'DisplayEntity', [], []);
@@ -139,26 +141,26 @@ def('OverlayImage', 'OverlayEntity', [['imageFile','S']], []);
 def('BillboardText', 'Text', [], []);
 def('MimicEntity', 'DisplayEntity', [], [['mimicEntityRef','DisplayEntity',1]]);
 defAbs('AbstractGraph', 'DisplayEntity',
-  [['xLabel','S'],['yLabel','S'],['graphTitle','S'],['points','S']], []);
+  [['xLabel','S'],['yLabel','S'],['graphTitle','S'],['points','S']], [['dataSources','Expression',-1]]);
 def('Graph', 'AbstractGraph', [], []);
 def('XYGraph', 'AbstractGraph', [], []);
 def('BarGauge', 'DisplayEntity', [['expression','S'],['minValue','D'],['maxValue','D']], []);
 def('BooleanIndicator', 'DisplayEntity',
-  [['state','B'],['trueColour','S'],['falseColour','S']], []);
+  [['state','B'],['expression','S'],['trueColour','S'],['falseColour','S']], []);
 def('VideoRecorder', 'DisplayEntity', [['fileName','S'],['startTime','D'],['endTime','D']], []);
 def('InputBox', 'TextBasics', [['inputValue','S']], []);
 
 // --- ProcessFlow (additional components) ---
 def('EntityLauncher', 'ProcessComponent',
   [['firstArrivalTime','D'],['interArrivalTime','D'],['maxNumber','I']], []);
-def('EntityDelay', 'ProcessComponent', [['duration','D']], [['durationDistribution','Distribution',1]]);
-def('EntityProcessor', 'ProcessComponent', [['duration','D'],['numberEntities','I'],['capacity','I'],['numberOfUnits','S']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1],['resourceList','DisplayEntity',-1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
+def('EntityDelay', 'ProcessComponent', [['duration','D'],['durationExpr','S']], [['durationDistribution','Distribution',1]]);
+def('EntityProcessor', 'ProcessComponent', [['duration','D'],['serviceTimeExpr','S'],['numberEntities','I'],['capacity','I'],['capacityExpr','S'],['numberOfUnits','S']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1],['resourceList','DisplayEntity',-1],['immediateMaintenanceList','DowntimeEntity',-1],['forcedMaintenanceList','DowntimeEntity',-1]]);
 def('Assign', 'ProcessComponent', [['attribute','S'],['value','S']], [['assignments','Expression',-1]]);
 def('Duplicate', 'ProcessComponent', [['number','I']], [['targetComponentList','ProcessComponent',-1]]);
 def('Combine', 'ProcessComponent', [['numberToCombine','I'],['duration','D'],['retainAll','B'],['match','S']], [['waitQueueList','Queue',-1]]);
 def('Assemble', 'ProcessComponent', [['numberToAssemble','I'],['duration','D']], [['waitQueueList','Queue',-1],['prototype','SimEntity',1]]);
-def('Pack', 'ProcessComponent', [['numberToPack','I'],['serviceTime','D']], [['waitQueue','Queue',1],['prototypeContainer','EntityContainer',1],['serviceTimeDistribution','Distribution',1]]);
-def('Unpack', 'ProcessComponent', [['numberToUnpack','I'],['serviceTime','D']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1]]);
+def('Pack', 'ProcessComponent', [['numberToPack','I'],['numberToPackExpr','S'],['serviceTime','D'],['serviceTimeExpr','S']], [['waitQueue','Queue',1],['prototypeContainer','EntityContainer',1],['serviceTimeDistribution','Distribution',1]]);
+def('Unpack', 'ProcessComponent', [['numberToUnpack','I'],['serviceTime','D'],['serviceTimeExpr','S']], [['waitQueue','Queue',1],['serviceTimeDistribution','Distribution',1]]);
 def('AddTo', 'ProcessComponent', [['numberToAdd','I'],['serviceTime','D']], [['waitQueue','Queue',1],['containerQueue','Queue',1],['serviceTimeDistribution','Distribution',1]]);
 def('RemoveFrom', 'ProcessComponent', [['numberToRemove','I'],['serviceTime','D']], [['waitQueue','Queue',1],['nextForContainers','ProcessComponent',1],['serviceTimeDistribution','Distribution',1]]);
 def('EntityContainer', 'SimEntity', [['capacity','I'],['numberOfEntities','I']], []);
@@ -190,9 +192,9 @@ def('EventSchedule', 'DisplayEntity', [['timeList','S'],['cycleTime','D']], []);
 def('ValueSequence', 'DisplayEntity', [['valueList','S'],['repeat','B']], []);
 def('DowntimeEntity', 'DisplayEntity',
   [['firstDowntime','D'],['interval','D'],['duration','D'],['concurrent','B'],['maintenance','S']],
-  [['firstDowntimeDistribution','Distribution',1],['intervalDistribution','Distribution',1],['durationDistribution','Distribution',1]]);
+  [['firstDowntimeDistribution','Distribution',1],['intervalDistribution','Distribution',1],['durationDistribution','Distribution',1],['intervalWorkingEntity','DisplayEntity',1]]);
 def('EntitySystem', 'DisplayEntity', [['state','S']], []);
-defAbs('FileToArray', 'ProcessComponent',
+defAbs('FileToArray', 'DisplayEntity',
   [['fileName','S'],['columnIndex','I'],['skipLines','I']], []);
 def('FileToVector', 'FileToArray', [], []);
 def('FileToMatrix', 'FileToArray', [], []);
@@ -205,14 +207,14 @@ def('ExternalProgramServer', 'AbstractExternalProgram', [['port','I']], []);
 // --- Thresholds ---
 defAbs('Threshold', 'DisplayEntity', [['condition','S']], []);
 def('ExpressionThreshold', 'Threshold', [['expression','S']], []);
-def('TimeSeriesThreshold', 'Threshold', [], [['timeSeriesRef','TimeSeries',1]]);
+def('TimeSeriesThreshold', 'Threshold', [['minOpenLimit','D'],['maxOpenLimit','D'],['unitType','E:UnitType']], [['timeSeriesRef','TimeSeries',1]]);
 def('SignalThreshold', 'Threshold', [['initialState','B']], [['signalRef','EntitySignal',1]]);
 
 // --- Samples ---
 def('SampleConstant', 'Entity', [['value','D']], []);
 def('SampleExpression', 'Entity', [['expression','S']], []);
 def('TimeSeries', 'DisplayEntity',
-  [['timeList','S'],['valueList','S'],['cycleTime','D'],['interpolation','S']], []);
+  [['timeList','S'],['valueList','S'],['cycleTime','D'],['interpolation','S'],['unitType','E:UnitType']], []);
 
 // --- Calculation objects ---
 defAbs('CalculationEntity', 'DisplayEntity', [['unitType','E:UnitType']], []);
@@ -289,11 +291,12 @@ for (const n of order) {
 // Ex1_Jaam.xmi, and so EMF accepts the model without dangling cross-refs.
 // ------------------------------------------------------------------
 const containment = {
-  SimulationModel: ['simulation','units','entities','components','distributions','resources','resourcePools','downtimes','thresholds','groups','annotations','loggers','expressionStats','views','subModels'],
+  SimulationModel: ['simulation','units','entities','components','distributions','resources','resourcePools','resourceUnits','downtimes','thresholds','timeSeries','dataFiles','displays','groups','annotations','loggers','expressionStats','views','subModels'],
   Entity: ['position','size','orientation','attributes','customOutputs'],
   Attribute: ['initValue'],
   CustomOutput: ['exp'],
   BranchCondition: ['condition'],
+  AbstractGraph: ['dataSources'],
   Resource: ['units'],
   ResourcePool: ['resources'],
   Distribution: ['parameters'],

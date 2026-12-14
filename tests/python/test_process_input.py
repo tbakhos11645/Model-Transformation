@@ -522,5 +522,50 @@ class ExpandedFrontendTest(unittest.TestCase):
         self.assertEqual(status["default_model"], "anthropic/claude-3.5-sonnet")
         self.assertNotIn("sk-or-from-file", json.dumps(status))
 
+    def test_wood_workshop_features_and_java_e2e(self):
+        ww_spec_path = REPO_ROOT / "experiments" / "wood_workshop" / "specs" / "s0_baseline.json"
+        spec = parse(ww_spec_path.read_text(encoding="utf-8"))
+        out = self.root / "ww_s0"
+        compile_models(spec, out, seed=1, replications=1)
+        self.assertTrue((out / "general_params.txt").is_file())
+        self.assertTrue((out / "production_params.txt").is_file())
+        x = ET.parse(out / "process.xmi")
+        self.assertIsNotNone(x.find(".//timeSeries[@id='ArrivalTS']"))
+        self.assertIsNotNone(x.find(".//dataFiles[@id='ParamsVec']"))
+        self.assertIsNotNone(x.find(".//standaloneDistributions[@name='UColor']"))
+        self.assertIsNotNone(x.find(".//displays[@id='PaintingQueueGraph']"))
+        proc = x.find(".//rootElements[@id='Process']")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.get("operatingTimeSeriesRef"), "OpenTS")
+        xor = x.find(".//flowElements[@id='PaintRoute']")
+        self.assertIsNotNone(xor)
+        self.assertEqual(xor.get("UseConditionalRouting"), "true")
+        # Copy external data files into self.root in case JAAMSIM_EXE is configured for probe verification.
+        for ef_name in ("general_params.txt", "production_params.txt"):
+            (self.root / ef_name).write_text((out / ef_name).read_text(encoding="utf-8"), encoding="utf-8")
+        cfg = self._run_java_main(out / "process.xmi", self.root / "ww-s0-cfg", out / "scenario.bpsim.xml")
+        for expected in (
+            "Define FileToVector { ParamsVec }",
+            "Define FileToMatrix { ParamsMat }",
+            "Define TimeSeries { ArrivalTS  OpenTS }",
+            "Define NonStatExponentialDist { ArrivalDist_PanelArrival }",
+            "Define ResourceUnit { CuttingOperator }",
+            "Define EntityProcessor { Cutting  RedBooth  GreenBooth }",
+            "Define ExpressionThreshold { Thresh_Cutting }",
+            "Define TimeSeriesThreshold { SchedThresh_Process }",
+            "Define Graph { PaintingQueueGraph }",
+        ):
+            self.assertIn(expected, cfg)
+
+        bad_nonstat = deepcopy(spec)
+        bad_nonstat["scenario"]["inter_arrival"] = {"distribution": "nonstat_exponential", "time_series": "MissingTS"}
+        with self.assertRaisesRegex(ValueError, "Unknown time_series"):
+            validate(bad_nonstat)
+
+        bad_default = deepcopy(spec)
+        bad_default["flows"] = [f for f in bad_default["flows"] if f["id"] != "f_sort_green"]
+        with self.assertRaisesRegex(ValueError, "Routing attributes outside exclusive split"):
+            validate(bad_default)
+
 if __name__=="__main__":
     unittest.main()

@@ -503,6 +503,7 @@ public final class BpsimInput {
   Map<EObject,Map<EObject,RoleSelection>> taskRoles=new LinkedHashMap<>();
   Map<EObject,Integer> taskQty=new LinkedHashMap<>();
   Map<EObject,List<String>> stagedTaskAssignments=new LinkedHashMap<>();
+  Map<EObject,List<String>> stagedStartAssignments=new LinkedHashMap<>();
   Map<EObject,List<EObject>> stagedTaskMetrics=new LinkedHashMap<>();
   List<EObject> stagedProcessMetrics=new ArrayList<>();
   for(Element ep:children(selected)) if(ep.getLocalName().equals("ElementParameters")) {
@@ -622,28 +623,40 @@ public final class BpsimInput {
       throw new IllegalArgumentException("SubProcess StartEvent cannot have BPSim InterTriggerTimer/TriggerCount: "+ref);
      if(isMessageEvent(target))
       throw new IllegalArgumentException("Message StartEvent cannot have BPSim InterTriggerTimer/TriggerCount: "+ref);
-     if(!gName.equals("ControlParameters"))
-      throw new IllegalArgumentException("Trigger inputs currently require ControlParameters on StartEvent "+ref);
-     allowed(group,"InterTriggerTimer","TriggerCount");
-     for(Element p:children(group)) {
-      if(p.getLocalName().equals("TriggerCount")) {
-       double x=value(p,base,true);
-       if(x!=Math.rint(x)||x>Integer.MAX_VALUE||x==0)
-        throw new IllegalArgumentException("TriggerCount must be 1..2147483647 for this target; zero is not unlimited");
-       fields.put("MaxNumber",(int)x);
-      } else {
-       Object parsed=parseTimeOrDist(bpmnPkg,p,base,"ArrivalDist_"+ref,true,false);
-       if(parsed instanceof Double x) {
-        if(x==0) throw new IllegalArgumentException("Instantaneous BPSim arrivals are not supported by this target");
-        fields.put("InterArrivalTime",x); fields.put("FirstArrivalTime",x);
+     if(gName.equals("ControlParameters")) {
+      allowed(group,"InterTriggerTimer","TriggerCount");
+      for(Element p:children(group)) {
+       if(p.getLocalName().equals("TriggerCount")) {
+        double x=value(p,base,true);
+        if(x!=Math.rint(x)||x>Integer.MAX_VALUE||x==0)
+         throw new IllegalArgumentException("TriggerCount must be 1..2147483647 for this target; zero is not unlimited");
+        fields.put("MaxNumber",(int)x);
        } else {
-        fields.put("interArrivalDistribution",parsed);
-        fields.put("InterArrivalTime",1.0);
-        fields.put("FirstArrivalTime",1.0);
-        fields.put("UseInterArrivalDistForFirst",true);
+        Object parsed=parseTimeOrDist(bpmnPkg,p,base,"ArrivalDist_"+ref,true,false);
+        if(parsed instanceof Double x) {
+         if(x==0) throw new IllegalArgumentException("Instantaneous BPSim arrivals are not supported by this target");
+         fields.put("InterArrivalTime",x); fields.put("FirstArrivalTime",x);
+        } else {
+         fields.put("interArrivalDistribution",parsed);
+         fields.put("InterArrivalTime",1.0);
+         fields.put("FirstArrivalTime",1.0);
+         fields.put("UseInterArrivalDistForFirst",true);
+        }
+        arrivals.add(target);
        }
-       arrivals.add(target);
       }
+     } else if(gName.equals("PropertyParameters")) {
+      allowed(group,"Property");
+      for(Element p:children(group)) {
+       String pName=p.getAttribute("name").trim();
+       if(!pName.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("Invalid Property name: "+pName);
+       var vals=valueChildren(p);
+       if(vals.size()!=1) throw new IllegalArgumentException("StartEvent Property requires exactly one value: "+pName);
+       String rhs=formatPropertyLiteral(vals.get(0));
+       stagedStartAssignments.computeIfAbsent(target,k->new ArrayList<>()).add("this.obj."+pName+" = "+rhs);
+      }
+     } else {
+      throw new IllegalArgumentException("Trigger inputs currently require ControlParameters or PropertyParameters on StartEvent "+ref);
      }
     } else if(BpmnPreflight.kind(target,"IntermediateCatchEvent")) {
      if(!gName.equals("TimeParameters"))
@@ -689,7 +702,7 @@ public final class BpsimInput {
    if(BpmnPreflight.kind(e,"Resource")) {
     var rFields=updates.getOrDefault(e,Map.of());
     int cap=rFields.containsKey("Capacity")?(int)rFields.get("Capacity"):((Number)BpmnPreflight.get(e,"Capacity")).intValue();
-    boolean hasDt=rFields.containsKey("downtime") || BpmnPreflight.get(e,"downtime")!=null;
+    boolean hasDt=rFields.containsKey("downtime") || BpmnPreflight.get(e,"downtime")!=null || !BpmnPreflight.list(e,"downtimes").isEmpty();
     if(hasDt && cap>100) throw new IllegalArgumentException("Resource with downtime supports Capacity <= 100");
    }
    if(BpmnPreflight.kind(e,"Task")) {
@@ -718,9 +731,18 @@ public final class BpsimInput {
     }
    }
    if(BpmnPreflight.kind(e,"StartEvent") && BpmnPreflight.kind(e.eContainer(),"Process") && !isMessageEvent(e)) {
-    if(!arrivals.contains(e))throw new IllegalArgumentException("Start has no BPSim InterTriggerTimer; it must not inherit the legacy one-second default");
-    if(!((List<?>)BpmnPreflight.get(e,"eventDefinitions")).isEmpty())throw new IllegalArgumentException("BPSim and BPMN timer definitions require an explicit precedence policy");
-    var f=updates.get(e);f.putIfAbsent("MaxNumber",0);f.put("EntitiesPerArrival",1);
+    boolean hasPrepopulatedArrival = BpmnPreflight.get(e,"interArrivalDistribution")!=null;
+    if(!arrivals.contains(e) && !hasPrepopulatedArrival)
+     throw new IllegalArgumentException("Start has no BPSim InterTriggerTimer; it must not inherit the legacy one-second default");
+    if(!((List<?>)BpmnPreflight.get(e,"eventDefinitions")).isEmpty())
+     throw new IllegalArgumentException("BPSim and BPMN timer definitions require an explicit precedence policy");
+    var f=updates.computeIfAbsent(e,k->new LinkedHashMap<>());
+    f.putIfAbsent("MaxNumber",0);
+    f.put("EntitiesPerArrival",1);
+    if(hasPrepopulatedArrival && !arrivals.contains(e)) {
+     f.putIfAbsent("InterArrivalTime",1.0);
+     f.putIfAbsent("FirstArrivalTime",1.0);
+    }
    }
    if(BpmnPreflight.kind(e,"IntermediateCatchEvent") && iceTimed.contains(e) && !BpmnPreflight.list(e,"eventDefinitions").isEmpty())
     throw new IllegalArgumentException("BPSim and BPMN timer definitions require an explicit precedence policy");
@@ -734,9 +756,19 @@ public final class BpsimInput {
       throw new IllegalArgumentException("BPSim single-output XOR must not have a condition that would be ignored");
      updates.computeIfAbsent(e,k->new LinkedHashMap<>()).put("Choice","1");
     } else if(outgoing.size()>1) {
-     for(EObject flow:outgoing) if(!updates.getOrDefault(flow,Map.of()).containsKey("BpsimProbability"))
-      throw new IllegalArgumentException("BPSim Probability is required on every outgoing flow of exclusive split "
-          +BpmnPreflight.get(e,"id")+"; missing "+BpmnPreflight.get(flow,"id"));
+     boolean hasAnyProb = outgoing.stream().anyMatch(flow -> updates.getOrDefault(flow,Map.of()).containsKey("BpsimProbability"));
+     Object chObj = BpmnPreflight.get(e,"Choice");
+     boolean hasCondOrChoice = Boolean.TRUE.equals(BpmnPreflight.get(e,"UseConditionalRouting"))
+         || (chObj instanceof String s && !s.isBlank());
+     if(hasAnyProb && hasCondOrChoice)
+      throw new IllegalArgumentException("Probability routing cannot be combined with Choice or condition expressions on "+BpmnPreflight.get(e,"id"));
+     if(!hasAnyProb && hasCondOrChoice) {
+      // Conditional / Choice-based XOR is validated by BpmnPreflight.
+     } else {
+      for(EObject flow:outgoing) if(!updates.getOrDefault(flow,Map.of()).containsKey("BpsimProbability"))
+       throw new IllegalArgumentException("BPSim Probability is required on every outgoing flow of exclusive split "
+           +BpmnPreflight.get(e,"id")+"; missing "+BpmnPreflight.get(flow,"id"));
+     }
     } else {
      throw new IllegalArgumentException("ExclusiveGateway must have at least one outgoing flow");
     }
@@ -798,6 +830,11 @@ public final class BpsimInput {
   stagedTaskAssignments.forEach((task,exprs)->{
    @SuppressWarnings("unchecked")
    var list=(List<EObject>)task.eGet(task.eClass().getEStructuralFeature("assignments"));
+   for(String ex:exprs) list.add(makeExpr(bpmnPkg,ex));
+  });
+  stagedStartAssignments.forEach((start,exprs)->{
+   @SuppressWarnings("unchecked")
+   var list=(List<EObject>)start.eGet(start.eClass().getEStructuralFeature("assignments"));
    for(String ex:exprs) list.add(makeExpr(bpmnPkg,ex));
   });
   stagedTaskMetrics.forEach((task,ms)->{

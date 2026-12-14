@@ -225,5 +225,52 @@ public final class Slice5PoolsLanesGuiTests {
         try { BpsimInput.apply(mfFix.r, msgStartBpsimXml, root.resolve("com.yourorg.models/model/BPSim-2.0.xsd"), "s1"); }
         catch (IllegalArgumentException ex) { check(ex.getMessage().contains("Message StartEvent cannot have BPSim"), ex.getMessage()); rejected = true; }
         check(rejected, "Message StartEvent with BPSim InterTriggerTimer must be rejected");
+
+        // 5. Dashboard BpsimDisplay widgets (Graph, BarGauge, BooleanIndicator, DataSource Text)
+        Fixture dispFix = new Fixture("slice5-displays");
+        EObject dDefs = dispFix.r.getContents().get(0);
+        EObject dStart = dispFix.node("StartEvent", "Start");
+        set(dStart, "InterArrivalTime", 5.0);
+        EObject dWork = dispFix.node("Task", "Work");
+        set(dWork, "Time", 3.0);
+        EObject dEnd = dispFix.node("EndEvent", "End");
+        dispFix.flow(dStart, dWork, "df1"); dispFix.flow(dWork, dEnd, "df2");
+
+        EObject gDisp = create(dispFix.p, "BpsimDisplay");
+        set(gDisp, "id", "QueueGraph"); set(gDisp, "name", "QueueGraph");
+        set(gDisp, "kind", "GRAPH"); set(gDisp, "title", "Queue Lengths");
+        EObject gx1 = create(dispFix.p, "BpsimExpression"); set(gx1, "body", "[Queue_Work].QueueLength");
+        EObject gx2 = create(dispFix.p, "BpsimExpression"); set(gx2, "body", "[Work].Utilisation");
+        list(gDisp, "expressions").addAll(List.of(gx1, gx2));
+
+        EObject bDisp = create(dispFix.p, "BpsimDisplay");
+        set(bDisp, "id", "UtilGauge"); set(bDisp, "name", "UtilGauge");
+        set(bDisp, "kind", "BAR_GAUGE"); set(bDisp, "expression", "[Work].Utilisation");
+
+        EObject indDisp = create(dispFix.p, "BpsimDisplay");
+        set(indDisp, "id", "ActiveInd"); set(indDisp, "name", "ActiveInd");
+        set(indDisp, "kind", "BOOLEAN_INDICATOR"); set(indDisp, "expression", "![Work].Maintenance");
+        set(indDisp, "trueColour", "LimeGreen"); set(indDisp, "falseColour", "Red");
+
+        EObject txtDisp = create(dispFix.p, "BpsimDisplay");
+        set(txtDisp, "id", "SummaryText"); set(txtDisp, "name", "SummaryText");
+        set(txtDisp, "kind", "TEXT"); set(txtDisp, "expression", "format(\"W=%.0f\", [Work].NumberProcessed)");
+        set(txtDisp, "format", "%s");
+
+        list(dDefs, "displays").addAll(List.of(gDisp, bDisp, indDisp, txtDisp));
+        Path dispBpmn = work.resolve("displays.bpmn.xmi");
+        dispFix.r.setURI(Main.uri(dispBpmn)); dispFix.r.save(Collections.emptyMap());
+        Path dispOut = work.resolve("displays-out");
+        Main.main(new String[]{dispBpmn.toString(), dispOut.toString(), root.toString(), "120"});
+        String dispCfg = Files.readString(Path.of(dispOut + ".cfg"));
+        cfgReferences(dispCfg);
+        check(dispCfg.contains("Define Graph { QueueGraph }") && dispCfg.contains("QueueGraph Title { 'Queue Lengths' }"), "Graph display emitted");
+        check(dispCfg.contains("Define BarGauge { UtilGauge }") && dispCfg.contains("UtilGauge DataSource { '[Work].Utilisation' }"), "BarGauge display emitted");
+        check(dispCfg.contains("Define BooleanIndicator { ActiveInd }") && dispCfg.contains("ActiveInd TrueColour { LimeGreen }"), "BooleanIndicator display emitted");
+        check(dispCfg.contains("SummaryText DataSource {") && dispCfg.contains("SummaryText Format { '%s' }"), "DataSource-backed Text display emitted");
+        check(dispCfg.contains("QueueGraph Position { 0.0 14.0 0.0 m }") && dispCfg.contains("SummaryText Position { 21.0 14.0 0.0 m }"), "Dashboard displays laid out on y = 14.0 row");
+        Path rtDisp = work.resolve("rt-displays.cfg");
+        new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(dispOut + ".jaamsim.xmi")), true), Main.uri(rtDisp));
+        check(Files.readString(rtDisp).equals(dispCfg), "Dashboard displays round-trip CFG equality");
     }
 }

@@ -1,0 +1,7 @@
+Modify the Wood Workshop 4.0 Baseline model (S0) to create Scenario S1 (Demand +25%).
+
+Everything remains identical to Baseline S0 except arrival demand increases by 25% from 160 panels/day to 200 panels/day:
+- Update the cumulative arrival expectation TimeSeries ArrivalTS (cycle 24 hour, DIMENSIONLESS) to:
+  0 at 0 h, 0 at 8 h, 100 at 12 h, 100 at 13 h, 200 at 17 h, and 200 at 24 h.
+
+All other external files (ParamsVec = [5, 0.55, 0.08, 12, 0.5, 4], ParamsMat = [[1, 3], [1, 2], [3, 5], [4, 6], [1, 2], [0.5, 1.5]]), OpenTS schedule, sampling distributions (UColor, SizeDist, UInspect), resources (CuttingOperator unit 1, Painters 2 from ParamsMat[2][2], Forklift 1, ForkliftDriver 1), Entity1 attributes, tasks (PanelArrival, Cutting, ColorSort, PackRed, PackGreen, PalletMerge, ForkliftTransport, UnpackPallets, PaintRoute, RedBooth with RedBreakdown and RedScheduledMaint, GreenBooth, QualityInspection with InspectionLogger, InspectionDecision, RecordConforming with LeadTimeStats, MarkRework, RecordRejected, FinishedSink, RejectedSink), WIPStats metric, 4 dashboard displays (PaintingQueueGraph, CuttingLoadGauge, RedBoothAvailable, MaterialBalanceText), and 15-day simulation with 3-day warm-up remain unchanged.

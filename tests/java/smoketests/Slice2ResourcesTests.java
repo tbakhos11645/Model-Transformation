@@ -183,5 +183,49 @@ public final class Slice2ResourcesTests {
             catch (IllegalArgumentException ex) { check(ex.getMessage().contains(badBp[1]), "Wrong Slice 2 rejection: " + ex.getMessage()); rejected = true; }
             check(rejected && !Files.exists(Path.of(badOut + ".cfg")), "Invalid BPSim resource config must fail before export");
         }
+
+        // 6. Explicit ExecutionMode (PROCESSOR), ResourceMode (UNIT), and multi-downtime + workingTime
+        Fixture unitFix = new Fixture("slice2-unit-multidt");
+        EObject uDefs = unitFix.r.getContents().get(0);
+        EObject opUnit = create(unitFix.p, "Resource");
+        set(opUnit, "id", "CutOp"); set(opUnit, "name", "CutOp");
+        set(opUnit, "Capacity", 1); set(opUnit, "ResourceMode", "UNIT");
+        list(uDefs, "rootElements").add(opUnit);
+
+        EObject uStart = unitFix.node("StartEvent", "Start");
+        set(uStart, "InterArrivalTime", 5.0);
+        EObject uProc = unitFix.node("Task", "Cut");
+        set(uProc, "Time", 3.0);
+        set(uProc, "ExecutionMode", "PROCESSOR");
+        set(uProc, "Capacity", 1);
+        EObject uRole = create(unitFix.p, "ResourceRole");
+        set(uRole, "id", "ur1"); set(uRole, "name", "ur1"); set(uRole, "resourceRef", opUnit); set(uRole, "Quantity", 1);
+        list(uProc, "resources").add(uRole);
+
+        EObject dtWork = create(unitFix.p, "BpsimDowntime");
+        set(dtWork, "name", "CutBreakdown"); set(dtWork, "immediate", Boolean.TRUE);
+        set(dtWork, "workingTime", Boolean.TRUE);
+        set(dtWork, "firstDowntime", 50.0); set(dtWork, "interval", 100.0); set(dtWork, "duration", 5.0);
+        EObject dtCal = create(unitFix.p, "BpsimDowntime");
+        set(dtCal, "name", "CutMaint"); set(dtCal, "immediate", Boolean.FALSE);
+        set(dtCal, "workingTime", Boolean.FALSE);
+        set(dtCal, "firstDowntime", 120.0); set(dtCal, "interval", 240.0); set(dtCal, "duration", 10.0);
+        list(uProc, "downtimes").addAll(List.of(dtWork, dtCal));
+        EObject uEnd = unitFix.node("EndEvent", "End");
+        unitFix.flow(uStart, uProc, "uf1"); unitFix.flow(uProc, uEnd, "uf2");
+
+        Path uBpmn = work.resolve("unit-multidt.bpmn.xmi");
+        unitFix.r.setURI(Main.uri(uBpmn)); unitFix.r.save(Collections.emptyMap());
+        Path uOut = work.resolve("unit-multidt-out");
+        Main.main(new String[]{uBpmn.toString(), uOut.toString(), root.toString(), "300"});
+        String uCfg = Files.readString(Path.of(uOut + ".cfg"));
+        cfgReferences(uCfg);
+        check(uCfg.contains("Define ResourceUnit { CutOp }"), "ResourceMode UNIT maps to ResourceUnit");
+        check(uCfg.contains("Define EntityProcessor { Cut }") && uCfg.contains("Cut ResourceList { CutOp }"), "ExecutionMode PROCESSOR emits EntityProcessor with ResourceList");
+        check(uCfg.contains("Cut ImmediateMaintenanceList { CutBreakdown }") && uCfg.contains("Cut ForcedMaintenanceList { CutMaint }"), "Multi-downtimes list emitted on EntityProcessor");
+        check(uCfg.contains("CutBreakdown IntervalWorkingEntity { Cut }"), "workingTime=true emits IntervalWorkingEntity");
+        Path rtUnit = work.resolve("rt-unit-multidt.cfg");
+        new com.your.m2t.M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(uOut + ".jaamsim.xmi")), true), Main.uri(rtUnit));
+        check(Files.readString(rtUnit).equals(uCfg), "ResourceUnit/EntityProcessor/multi-downtime round-trip CFG equality");
     }
 }

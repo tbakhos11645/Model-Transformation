@@ -178,5 +178,69 @@ public final class Slice1DistributionsTests {
             }
             check(rejected && !Files.exists(Path.of(prefix + ".cfg")) && !Files.exists(Path.of(prefix + ".jaamsim.xmi")), "Invalid distribution must fail before export");
         }
+
+        // 4. TimeSeries schedules, NONSTAT_EXPONENTIAL arrivals, and standalone expression distributions
+        Fixture tsFix = new Fixture("slice1-nonstat-ts");
+        EObject tsDefs = tsFix.r.getContents().get(0);
+        EObject arrTs = create(tsFix.p, "BpsimTimeSeries");
+        set(arrTs, "id", "ArrivalTS"); set(arrTs, "name", "ArrivalTS");
+        set(arrTs, "unit", "DIMENSIONLESS"); set(arrTs, "cycleTime", 86400.0);
+        set(arrTs, "valueList", "{ 0 h 0 } { 8 h 0 } { 12 h 80 } { 24 h 80 }");
+        EObject openTs = create(tsFix.p, "BpsimTimeSeries");
+        set(openTs, "id", "OpenTS"); set(openTs, "name", "OpenTS");
+        set(openTs, "unit", "DIMENSIONLESS"); set(openTs, "cycleTime", 86400.0);
+        set(openTs, "valueList", "{ 0 h 0 } { 8 h 1 } { 12 h 0 } { 24 h 0 }");
+        list(tsDefs, "timeSeries").addAll(List.of(arrTs, openTs));
+
+        EObject uColor = create(tsFix.p, "BpsimDistribution");
+        set(uColor, "name", "UColor");
+        set(uColor, "kind", "UNIFORM"); set(uColor, "unit", "DIMENSIONLESS");
+        EObject uMin = create(tsFix.p, "BpsimDistributionParam");
+        set(uMin, "name", "minValue"); set(uMin, "value", 0.0); set(uMin, "unit", "DIMENSIONLESS");
+        EObject uMax = create(tsFix.p, "BpsimDistributionParam");
+        set(uMax, "name", "maxValue"); set(uMax, "value", 1.0); set(uMax, "unit", "DIMENSIONLESS");
+        list(uColor, "params").addAll(List.of(uMin, uMax));
+        list(tsDefs, "standaloneDistributions").add(uColor);
+
+        set(tsFix.process, "id", "Process");
+        set(tsFix.process, "operatingTimeSeriesRef", openTs);
+        set(tsFix.process, "operatingMinLimit", 0.5);
+        EObject uProp = create(tsFix.p, "Property");
+        set(uProp, "id", "p_uval"); set(uProp, "name", "uval"); set(uProp, "InitialValue", "0.0");
+        list(tsFix.process, "properties").add(uProp);
+        EObject tsStart = tsFix.node("StartEvent", "Start");
+        EObject nonStat = create(tsFix.p, "BpsimDistribution");
+        set(nonStat, "name", "ArrivalDist_Start"); set(nonStat, "kind", "NONSTAT_EXPONENTIAL");
+        set(nonStat, "unit", "TIME"); set(nonStat, "timeSeriesRef", arrTs);
+        set(tsStart, "interArrivalDistribution", nonStat);
+        EObject uAssign = create(tsFix.p, "BpsimExpression");
+        set(uAssign, "body", "this.obj.uval = [UColor].Value");
+        list(tsStart, "assignments").add(uAssign);
+        EObject tsWork = tsFix.node("Task", "Work");
+        set(tsWork, "Time", 5.0);
+        EObject tsEnd = tsFix.node("EndEvent", "End");
+        tsFix.flow(tsStart, tsWork, "f1");
+        tsFix.flow(tsWork, tsEnd, "f2");
+
+        Path tsBpmn = work.resolve("nonstat-ts.bpmn.xmi");
+        tsFix.r.setURI(Main.uri(tsBpmn)); tsFix.r.save(Collections.emptyMap());
+        Path tsXml = work.resolve("nonstat-ts.bpsim.xml");
+        Files.writeString(tsXml, "<BPSimData xmlns='http://www.bpsim.org/schemas/2.0'><Scenario id='s1'>"
+            + "<ScenarioParameters baseTimeUnit='s'><Duration><FloatingParameter value='3600'/></Duration></ScenarioParameters>"
+            + "</Scenario></BPSimData>");
+        Path tsOut = work.resolve("nonstat-ts-out");
+        Main.main(new String[]{tsBpmn.toString(), tsOut.toString(), root.toString(), "3600", tsXml.toString(), "s1"});
+        String tsCfg = Files.readString(Path.of(tsOut + ".cfg"));
+        cfgReferences(tsCfg);
+        check(tsCfg.contains("Define TimeSeries { ArrivalTS  OpenTS }"), "BpsimTimeSeries emitted");
+        check(tsCfg.contains("Define TimeSeriesThreshold { SchedThresh_Process }"), "Operating schedule TimeSeriesThreshold emitted");
+        check(tsCfg.indexOf("SchedThresh_Process UnitType { DimensionlessUnit }") < tsCfg.indexOf("SchedThresh_Process TimeSeries { OpenTS }"), "TimeSeriesThreshold UnitType precedes TimeSeries");
+        check(tsCfg.indexOf("SchedThresh_Process UnitType { DimensionlessUnit }") < tsCfg.indexOf("SchedThresh_Process MinOpenLimit { 0.5 }"), "TimeSeriesThreshold UnitType precedes MinOpenLimit");
+        check(tsCfg.contains("Define NonStatExponentialDist { ArrivalDist_Start }") && tsCfg.contains("ArrivalDist_Start ExpectedArrivals { ArrivalTS }"), "NonStatExponentialDist wired to TimeSeries");
+        check(tsCfg.contains("Work OperatingThresholdList { SchedThresh_Process }"), "Task wired to process OperatingThresholdList");
+        check(tsCfg.contains("Define UniformDistribution { UColor }") && tsCfg.contains("UColor UnitType { DimensionlessUnit }"), "Standalone dimensionless distribution emitted");
+        Path rtTs = work.resolve("rt-nonstat-ts.cfg");
+        new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(tsOut + ".jaamsim.xmi")), true), Main.uri(rtTs));
+        check(Files.readString(rtTs).equals(tsCfg), "TimeSeries + NonStatExponential round-trip CFG equality");
     }
 }

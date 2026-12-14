@@ -15,8 +15,12 @@ package class DistributionEmitter {
     val distPos = (distIdx * 3.0) + " 10.0 0.0 m"
     val kind = value(d, "kind").toString
     val pMap = new LinkedHashMap<String, Double>
+    val pExprMap = new LinkedHashMap<String, String>
     for (p : value(d, "parameters") as List<EObject>) {
-      pMap.put(value(p, "name").toString, coordinate(p, "value"))
+      val k = value(p, "name").toString
+      val pex = value(p, "expression")
+      if (pex instanceof String && !(pex as String).trim.empty) pExprMap.put(k, (pex as String).trim)
+      else pMap.put(k, coordinate(p, "value"))
     }
     val unitVal = value(d, "unit")
     val isDim = unitVal !== null && unitVal.toString == "DIMENSIONLESS"
@@ -69,31 +73,38 @@ package class DistributionEmitter {
         text.append("Define UniformDistribution { " + name + " }\n")
         line(text, name, "UnitType", unitKw)
         line(text, name, "RandomSeed", seed)
-        line(text, name, "MinValue", reqParam(pMap, "minValue", name) + uSuf)
-        line(text, name, "MaxValue", reqParam(pMap, "maxValue", name) + uSuf)
+        line(text, name, "MinValue", paramOrExpr(pExprMap, pMap, "minValue", uSuf, name))
+        line(text, name, "MaxValue", paramOrExpr(pExprMap, pMap, "maxValue", uSuf, name))
       }
       case "TRIANGULAR": {
         text.append("Define TriangularDistribution { " + name + " }\n")
         line(text, name, "UnitType", unitKw)
         line(text, name, "RandomSeed", seed)
-        line(text, name, "MinValue", reqParam(pMap, "minValue", name) + uSuf)
-        line(text, name, "Mode", reqParam(pMap, "mode", name) + uSuf)
-        line(text, name, "MaxValue", reqParam(pMap, "maxValue", name) + uSuf)
+        line(text, name, "MinValue", paramOrExpr(pExprMap, pMap, "minValue", uSuf, name))
+        line(text, name, "Mode", paramOrExpr(pExprMap, pMap, "mode", uSuf, name))
+        line(text, name, "MaxValue", paramOrExpr(pExprMap, pMap, "maxValue", uSuf, name))
       }
       case "NORMAL": {
         text.append("Define NormalDistribution { " + name + " }\n")
         line(text, name, "UnitType", unitKw)
         line(text, name, "RandomSeed", seed)
-        line(text, name, "Mean", reqParam(pMap, "mean", name) + uSuf)
-        line(text, name, "StandardDeviation", reqParam(pMap, "standardDeviation", name) + uSuf)
-        if (pMap.containsKey("minValue")) line(text, name, "MinValue", pMap.get("minValue") + uSuf)
-        if (pMap.containsKey("maxValue")) line(text, name, "MaxValue", pMap.get("maxValue") + uSuf)
+        line(text, name, "Mean", paramOrExpr(pExprMap, pMap, "mean", uSuf, name))
+        line(text, name, "StandardDeviation", paramOrExpr(pExprMap, pMap, "standardDeviation", uSuf, name))
+        if (pMap.containsKey("minValue") || pExprMap.containsKey("minValue"))
+          line(text, name, "MinValue", paramOrExpr(pExprMap, pMap, "minValue", uSuf, name))
+        if (pMap.containsKey("maxValue") || pExprMap.containsKey("maxValue"))
+          line(text, name, "MaxValue", paramOrExpr(pExprMap, pMap, "maxValue", uSuf, name))
       }
       case "EXPONENTIAL": {
         text.append("Define ExponentialDistribution { " + name + " }\n")
         line(text, name, "UnitType", unitKw)
         line(text, name, "RandomSeed", seed)
-        line(text, name, "Mean", reqParam(pMap, "mean", name) + uSuf)
+        line(text, name, "Mean", paramOrExpr(pExprMap, pMap, "mean", uSuf, name))
+      }
+      case "NONSTAT_EXPONENTIAL": {
+        text.append("Define NonStatExponentialDist { " + name + " }\n")
+        line(text, name, "ExpectedArrivals", refName(value(d, "expectedArrivalsRef"), nameMap))
+        line(text, name, "RandomSeed", seed)
       }
       case "ERLANG": {
         text.append("Define ErlangDistribution { " + name + " }\n")
@@ -121,8 +132,8 @@ package class DistributionEmitter {
         text.append("Define WeibullDistribution { " + name + " }\n")
         line(text, name, "UnitType", unitKw)
         line(text, name, "RandomSeed", seed)
-        line(text, name, "Shape", reqParam(pMap, "shape", name))
-        line(text, name, "Scale", reqParam(pMap, "scale", name) + uSuf)
+        line(text, name, "Shape", paramOrExpr(pExprMap, pMap, "shape", "", name))
+        line(text, name, "Scale", paramOrExpr(pExprMap, pMap, "scale", uSuf, name))
       }
       case "LOGNORMAL": {
         text.append("Define LogNormalDistribution { " + name + " }\n")
@@ -205,6 +216,11 @@ package class DistributionEmitter {
         throw new IllegalArgumentException("Unsupported distribution kind: " + kind)
     }
     line(text, name, "Position", distPos)
+  }
+
+  private static def String paramOrExpr(LinkedHashMap<String, String> exprMap, LinkedHashMap<String, Double> map, String key, String uSuf, String distName) {
+    if (exprMap.containsKey(key)) return quote(exprMap.get(key))
+    reqParam(map, key, distName) + uSuf
   }
 
   private static def double reqParam(LinkedHashMap<String, Double> map, String key, String distName) {

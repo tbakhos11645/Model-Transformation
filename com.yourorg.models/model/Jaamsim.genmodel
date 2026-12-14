@@ -53,6 +53,7 @@
       <genEnumLiterals ecoreEnumLiteral="Jaamsim.ecore#//DistributionKind/GUMBEL"/>
       <genEnumLiterals ecoreEnumLiteral="Jaamsim.ecore#//DistributionKind/BERNOULLI"/>
       <genEnumLiterals ecoreEnumLiteral="Jaamsim.ecore#//DistributionKind/CHOICE"/>
+      <genEnumLiterals ecoreEnumLiteral="Jaamsim.ecore#//DistributionKind/NONSTAT_EXPONENTIAL"/>
     </genEnums>
     <genClasses ecoreClass="Jaamsim.ecore#//Point3D">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Point3D/x"/>
@@ -69,8 +70,12 @@
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/distributions"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/resources"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/resourcePools"/>
+      <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/resourceUnits"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/downtimes"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/thresholds"/>
+      <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/timeSeries"/>
+      <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/dataFiles"/>
+      <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/displays"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/groups"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/annotations"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//SimulationModel/loggers"/>
@@ -127,6 +132,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//SimEntity/defaultStates"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//ProcessComponent">
+      <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//ProcessComponent/operatingThresholdList"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntityGenerator">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityGenerator/firstArrivalTime"/>
@@ -150,10 +156,12 @@
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntityConveyor">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityConveyor/travelTime"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityConveyor/travelTimeExpr"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityConveyor/travelTimeDistribution"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Server">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Server/serviceTime"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Server/serviceTimeExpr"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Server/waitQueue"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Server/serviceTimeDistribution"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Server/immediateMaintenanceList"/>
@@ -172,6 +180,7 @@
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Resource">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Resource/capacity"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Resource/capacityExpr"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//Resource/units"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//ResourceUnit">
@@ -199,11 +208,13 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Distribution/kind"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Distribution/unit"/>
       <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//Distribution/parameters"/>
+      <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Distribution/expectedArrivalsRef"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//DistributionParameter">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//DistributionParameter/name"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//DistributionParameter/value"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//DistributionParameter/unit"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//DistributionParameter/expression"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Region">
     </genClasses>
@@ -248,6 +259,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TextBasics/textColour"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TextBasics/fontName"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TextBasics/textHeight"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TextBasics/dataSource"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Text">
     </genClasses>
@@ -278,6 +290,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//AbstractGraph/yLabel"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//AbstractGraph/graphTitle"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//AbstractGraph/points"/>
+      <genFeatures notify="true" createChild="true" ecoreFeature="ecore:EReference Jaamsim.ecore#//AbstractGraph/dataSources"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Graph">
     </genClasses>
@@ -290,6 +303,7 @@
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//BooleanIndicator">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//BooleanIndicator/state"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//BooleanIndicator/expression"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//BooleanIndicator/trueColour"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//BooleanIndicator/falseColour"/>
     </genClasses>
@@ -308,12 +322,15 @@
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntityDelay">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityDelay/duration"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityDelay/durationExpr"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityDelay/durationDistribution"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntityProcessor">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/duration"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/serviceTimeExpr"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/numberEntities"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/capacity"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/capacityExpr"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityProcessor/numberOfUnits"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityProcessor/waitQueue"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityProcessor/serviceTimeDistribution"/>
@@ -345,7 +362,9 @@
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//Pack">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Pack/numberToPack"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Pack/numberToPackExpr"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Pack/serviceTime"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Pack/serviceTimeExpr"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Pack/waitQueue"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Pack/prototypeContainer"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Pack/serviceTimeDistribution"/>
@@ -353,6 +372,7 @@
     <genClasses ecoreClass="Jaamsim.ecore#//Unpack">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Unpack/numberToUnpack"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Unpack/serviceTime"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//Unpack/serviceTimeExpr"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Unpack/waitQueue"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//Unpack/serviceTimeDistribution"/>
     </genClasses>
@@ -378,7 +398,6 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityGate/open"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntityGate/condition"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityGate/waitQueue"/>
-      <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//EntityGate/operatingThresholdList"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntitySignal">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntitySignal/newState"/>
@@ -471,6 +490,7 @@
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//DowntimeEntity/firstDowntimeDistribution"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//DowntimeEntity/intervalDistribution"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//DowntimeEntity/durationDistribution"/>
+      <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//DowntimeEntity/intervalWorkingEntity"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//EntitySystem">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//EntitySystem/state"/>
@@ -503,6 +523,9 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//ExpressionThreshold/expression"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//TimeSeriesThreshold">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeriesThreshold/minOpenLimit"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeriesThreshold/maxOpenLimit"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeriesThreshold/unitType"/>
       <genFeatures notify="false" createChild="false" ecoreFeature="ecore:EReference Jaamsim.ecore#//TimeSeriesThreshold/timeSeriesRef"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//SignalThreshold">
@@ -520,6 +543,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeries/valueList"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeries/cycleTime"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeries/interpolation"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//TimeSeries/unitType"/>
     </genClasses>
     <genClasses ecoreClass="Jaamsim.ecore#//CalculationEntity">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Jaamsim.ecore#//CalculationEntity/unitType"/>

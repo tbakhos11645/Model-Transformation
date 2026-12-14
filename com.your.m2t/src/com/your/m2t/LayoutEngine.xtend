@@ -22,7 +22,8 @@ package class LayoutEngine {
     val positions = plan.positions
     val bandMeta = plan.bandMeta
     val subModelBandMeta = plan.subModelBandMeta
-    val auxTypes = #{"Resource", "ResourcePool", "ResourceUnit", "DowntimeEntity", "SignalThreshold", "ExpressionThreshold", "EntityContainer", "ExpressionStatistics", "ExpressionLogger", "Text"}
+    val auxTypes = #{"FileToVector", "FileToMatrix", "TimeSeries", "TimeSeriesThreshold", "Resource", "ResourcePool", "ResourceUnit", "DowntimeEntity", "SignalThreshold", "ExpressionThreshold", "EntityContainer", "ExpressionStatistics", "ExpressionLogger", "Text", "Graph", "BarGauge", "BooleanIndicator"}
+    val dashTypes = #{"Graph", "BarGauge", "BooleanIndicator"}
     val subModelChildren = entities.filter[eContainer !== null && eContainer.eClass.name == "SubModel"].toList
     val subModelSet = subModelChildren.toSet
     val topEntities = entities.filter[eClass.name != "Group" && !subModelSet.contains(it)].toList
@@ -40,14 +41,19 @@ package class LayoutEngine {
       runBfs(depth, pending, topEntities)
       val lanes = new LinkedHashMap<Integer, Integer>
       var auxIdx = 0
+      var dashIdx = 0
       for (e : topEntities) {
         val d = if (depth.containsKey(e)) depth.get(e) else 0
         val lane = if (lanes.containsKey(d)) lanes.get(d) else 0
+        val isDash = dashTypes.contains(e.eClass.name) || (e.eClass.name == "Text" && value(e, "dataSource") instanceof String && !(value(e, "dataSource") as String).trim.empty)
         val isAux = auxTypes.contains(e.eClass.name)
         if (e.eClass.name != "SimEntity" && !isAux) lanes.put(d, lane + 1)
         val p = value(e, "position")
         if (p instanceof EObject) {
           positions.put(e, #[coordinate(p, "x"), coordinate(p, "y"), coordinate(p, "z")])
+        } else if (isDash) {
+          positions.put(e, #[dashIdx * 7.0, 14.0, 0.0])
+          dashIdx++
         } else if (isAux) {
           positions.put(e, #[auxIdx * 3.0, 7.0, 0.0])
           auxIdx++
@@ -56,13 +62,21 @@ package class LayoutEngine {
         }
       }
     } else {
-      // Place SimEntity and aux entities cleanly in header rows.
+      // Place SimEntity, aux, and dashboard entities cleanly in header rows.
       var auxIdx = 0
+      var dashIdx = 0
       for (e : topEntities) {
         val p = value(e, "position")
+        val isDash = dashTypes.contains(e.eClass.name) || (e.eClass.name == "Text" && value(e, "dataSource") instanceof String && !(value(e, "dataSource") as String).trim.empty)
         if (e.eClass.name == "SimEntity") {
           if (p instanceof EObject) positions.put(e, #[coordinate(p, "x"), coordinate(p, "y"), coordinate(p, "z")])
           else positions.put(e, #[0.0, 4.0, 0.0])
+        } else if (isDash) {
+          if (p instanceof EObject) positions.put(e, #[coordinate(p, "x"), coordinate(p, "y"), coordinate(p, "z")])
+          else {
+            positions.put(e, #[dashIdx * 7.0, 14.0, 0.0])
+            dashIdx++
+          }
         } else if (auxTypes.contains(e.eClass.name)) {
           if (p instanceof EObject) positions.put(e, #[coordinate(p, "x"), coordinate(p, "y"), coordinate(p, "z")])
           else {

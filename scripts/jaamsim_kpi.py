@@ -4,10 +4,137 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+
+DATA_FILE_RE = re.compile(r"DataFile\s*\{\s*'([^']+)'\s*\}")
+
+T_CRIT_95 = {
+    1: 12.706205, 2: 4.302653, 3: 3.182446, 4: 2.776445, 5: 2.570582,
+    6: 2.446912, 7: 2.364624, 8: 2.306004, 9: 2.262157, 10: 2.228139,
+    11: 2.200985, 12: 2.178813, 13: 2.160369, 14: 2.144787, 15: 2.131450,
+    16: 2.119905, 17: 2.109816, 18: 2.100922, 19: 2.093024, 20: 2.085963,
+    21: 2.079614, 22: 2.073873, 23: 2.068658, 24: 2.063899, 25: 2.059539,
+    26: 2.055529, 27: 2.051831, 28: 2.048407, 29: 2.045230, 30: 2.042272,
+}
+
+
+def discover_jaamsim_exe():
+    """Locate JaamSim executable from JAAMSIM_EXE env var or standard user desktop/downloads folders."""
+    env_val = os.environ.get("JAAMSIM_EXE")
+    if env_val:
+        return Path(env_val)
+    legacy = Path(r"C:\Users\antoi\Desktop\JaamSim2025-10.exe")
+    if legacy.is_file():
+        return legacy
+    for folder in (Path.home() / "Desktop", Path.home() / "Downloads"):
+        if folder.is_dir():
+            cands = sorted(folder.glob("JaamSim*.exe"), reverse=True)
+            if cands:
+                return cands[0]
+    return legacy
+
+
+def stage_cfg_with_data_files(src_cfg, dst_dir):
+    """Copy src_cfg and any sibling files referenced by DataFile { '...' } into dst_dir."""
+    src_cfg = Path(src_cfg)
+    dst_dir = Path(dst_dir)
+    txt = src_cfg.read_text(encoding="utf-8")
+    if "PrintReport" not in txt:
+        txt += "\nSimulation PrintReport { TRUE }\n"
+    dst = dst_dir / src_cfg.name
+    dst.write_text(txt, encoding="utf-8")
+    for rel in DATA_FILE_RE.findall(txt):
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            continue
+        candidate = src_cfg.parent / rel_path
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Referenced DataFile '{rel}' not found next to {src_cfg}")
+        target = dst_dir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(candidate, target)
+    return dst
+
+
+def t_critical_95(df):
+    """Two-sided 95% Student-t critical value for df >= 1."""
+    if df < 1:
+        return 0.0
+    if df in T_CRIT_95:
+        return T_CRIT_95[df]
+    z = 1.959963984540054
+    return z + (z**3 + z) / (4.0 * df) + (5.0 * z**5 + 16.0 * z**3 + 3.0 * z) / (96.0 * df * df)
+
+
+def summarize_samples_ci(values):
+    """Compute n, mean, sample std, and 95% Student-t CI half-width/bounds for finite values."""
+    clean = [float(v) for v in values if v is not None and math.isfinite(float(v))]
+    n = len(clean)
+    if n == 0:
+        return {"n": 0, "mean": None, "std": None, "ci_half": None, "ci_low": None, "ci_high": None}
+    mean = math.fsum(clean) / n
+    if n == 1:
+        return {"n": 1, "mean": mean, "std": 0.0, "ci_half": 0.0, "ci_low": mean, "ci_high": mean}
+    var = math.fsum((x - mean) ** 2 for x in clean) / (n - 1)
+    std = math.sqrt(var)
+    half = t_critical_95(n - 1) * std / math.sqrt(n)
+    return {
+        "n": n,
+        "mean": mean,
+        "std": std,
+        "ci_half": half,
+        "ci_low": mean - half,
+        "ci_high": mean + half,
+    }
+
+
+def aggregate_replications(rep_kpis_list):
+    """Aggregate throughput, activity utilization, queue waits, and statistics across replications with 95% CIs."""
+    def agg_series(getter):
+        return summarize_samples_ci([getter(k) for k in rep_kpis_list])
+
+    sinks = sorted({s for k in rep_kpis_list for s in k.get("throughput", {}).get("sinks", {})})
+    acts = sorted({a for k in rep_kpis_list for a in k.get("activities", {})})
+    queues = sorted({q for k in rep_kpis_list for q in k.get("queues", {})})
+    stats = sorted({st for k in rep_kpis_list for st in k.get("statistics", {})})
+    estats = sorted({es for k in rep_kpis_list for es in k.get("expression_statistics", {})})
+
+    return {
+        "replications": len(rep_kpis_list),
+        "total_completed": agg_series(lambda k: k["throughput"]["total_completed"]),
+        "sinks": {
+            s: agg_series(lambda k, s=s: k["throughput"]["sinks"].get(s, {}).get("completed"))
+            for s in sinks
+        },
+        "activities_util_pct": {
+            a: agg_series(lambda k, a=a: k["activities"].get(a, {}).get("utilisation_pct"))
+            for a in acts
+        },
+        "activities_avail_pct": {
+            a: agg_series(lambda k, a=a: k["activities"].get(a, {}).get("availability_pct"))
+            for a in acts
+        },
+        "queues_avg_wait_s": {
+            q: agg_series(lambda k, q=q: k["queues"].get(q, {}).get("avg_wait_s"))
+            for q in queues
+        },
+        "queues_avg_len": {
+            q: agg_series(lambda k, q=q: k["queues"].get(q, {}).get("avg_length"))
+            for q in queues
+        },
+        "statistics_avg": {
+            st: agg_series(lambda k, st=st: k["statistics"].get(st, {}).get("avg"))
+            for st in stats
+        },
+        "expression_statistics_avg": {
+            es: agg_series(lambda k, es=es: k["expression_statistics"].get(es, {}).get("avg"))
+            for es in estats
+        },
+    }
 
 
 TIME_TO_SECONDS = {
@@ -184,6 +311,27 @@ def summarize_kpis(parsed):
             "max": _clean_num(m.get("Maximum")),
         }
 
+    sim_entities = {}
+    for name, m in cls.get("SimEntity", {}).items():
+        attrs = {}
+        for k, v in m.items():
+            if k in ("TotalTime",) or k.startswith("StateTimes["):
+                continue
+            num = _clean_num(v)
+            if num is not None:
+                attrs[k] = num
+        sim_entities[name] = attrs
+
+    thresholds = {}
+    for ttype in ("ExpressionThreshold", "TimeSeriesThreshold", "SignalThreshold"):
+        for name, m in cls.get(ttype, {}).items():
+            thresholds[name] = {
+                "type": ttype,
+                "open_fraction": _clean_num(m.get("OpenFraction")),
+                "open_s": _clean_num(m.get("StateTimes[Open]")),
+                "closed_s": _clean_num(m.get("StateTimes[Closed]")),
+            }
+
     return {
         "simulation": sim_info,
         "arrivals": arrivals,
@@ -194,6 +342,8 @@ def summarize_kpis(parsed):
         "downtimes": downtimes,
         "statistics": statistics,
         "expression_statistics": expression_statistics,
+        "sim_entities": sim_entities,
+        "thresholds": thresholds,
     }
 
 
@@ -201,11 +351,7 @@ def run_and_extract(exe, src_cfg, timeout=20):
     """Execute JaamSim headlessly on src_cfg and return (ok, rc, log_txt, kpis)."""
     tmp = Path(tempfile.mkdtemp(prefix="jaamsim-kpi-"))
     try:
-        dst = tmp / src_cfg.name
-        txt = src_cfg.read_text(encoding="utf-8")
-        if "PrintReport" not in txt:
-            txt += "\nSimulation PrintReport { TRUE }\n"
-        dst.write_text(txt, encoding="utf-8")
+        dst = stage_cfg_with_data_files(src_cfg, tmp)
         res = subprocess.run([str(exe), "-h", str(dst.resolve())], capture_output=True, text=True, timeout=timeout)
         log_file = dst.with_suffix(".log")
         rep_file = dst.with_suffix(".rep")
@@ -392,7 +538,7 @@ def verify_kpi_suite(exe, build_dir, timeout=20):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cfgs", nargs="*", type=Path)
-    p.add_argument("--jaamsim", type=Path, default=Path(os.environ.get("JAAMSIM_EXE", r"C:\Users\antoi\Desktop\JaamSim2025-10.exe")))
+    p.add_argument("--jaamsim", type=Path, default=discover_jaamsim_exe())
     p.add_argument("--build-dir", type=Path, default=Path(".build"))
     p.add_argument("--verify-suite", action="store_true")
     p.add_argument("--json", type=Path)

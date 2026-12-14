@@ -1,0 +1,7 @@
+Modify Wood Workshop 4.0 Scenario S1 (Demand +25%) to create Scenario S4 (Balanced Improvement Proposal, total investment cost 80 <= 80 budget).
+
+Keep the +25% demand ArrivalTS (0 at 0 h, 0 at 8 h, 100 at 12 h, 100 at 13 h, 200 at 17 h, 200 at 24 h), OpenTS schedule, 1 RedBooth, 1 GreenBooth, 2 Painters (ParamsMat row 2 = [1, 2]), CuttingOperator, Forklift, ForkliftDriver, InspectionLogger, LeadTimeStats, WIPStats, 4 displays, and 15-day simulation with 3-day warm-up identical to S1, and apply these 4 targeted modifications from Section 6 of the brief:
+1. Optional free operating-policy change: raise the painting-buffer WIP limit in ParamsVec (general_params.txt position 4) from 12 to 18: [5, 0.55, 0.08, 18, 0.5, 4].
+2. Speed up red painting (cost 30): update ParamsMat row 3 in production_params.txt from [3, 5] to [2.5, 4] minutes (Uniform(2.5, 4) min).
+3. Speed up green painting (cost 30): update ParamsMat row 4 in production_params.txt from [4, 6] to [3, 5] minutes (Uniform(3, 5) min).
+4. Improve RedBooth reliability (cost 20): increase RedBreakdown Weibull first-time and interval scale from 40 hour to 80 hour (keeping shape = 2 and repair duration Uniform([ParamsMat].Value(6)(1) * 1[h], [ParamsMat].Value(6)(2) * 1[h])).

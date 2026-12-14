@@ -233,5 +233,68 @@ public final class Slice4DataBatchingTests {
         EObject m2 = create(badMetric.p, "BpsimMetric"); set(m2, "name", "s2"); set(m2, "kind", "STATISTICS"); set(m2, "expression", "this.obj.TotalTime");
         list(bmTask, "metrics").addAll(List.of(m1, m2));
         rejects(badMetric, "At most one STATISTICS metric");
+
+        // 6. Data files (FileToVector/FileToMatrix), StartEvent assignments, OpenCondition (ExpressionThreshold), *Expr bindings, and conditional routing
+        Files.writeString(work.resolve("vec.txt"), "5 0.6 10\n");
+        Files.writeString(work.resolve("mat.txt"), "1 3\n2 4\n");
+        Fixture wwDfFix = new Fixture("slice4-datafiles");
+        EObject wwDfDefs = wwDfFix.r.getContents().get(0);
+        EObject vec = create(wwDfFix.p, "BpsimDataFile");
+        set(vec, "id", "VecParams"); set(vec, "name", "VecParams"); set(vec, "kind", "VECTOR"); set(vec, "fileName", "vec.txt");
+        EObject mat = create(wwDfFix.p, "BpsimDataFile");
+        set(mat, "id", "MatParams"); set(mat, "name", "MatParams"); set(mat, "kind", "MATRIX"); set(mat, "fileName", "mat.txt");
+        list(wwDfDefs, "dataFiles").addAll(List.of(vec, mat));
+
+        EObject colorProp = create(wwDfFix.p, "Property");
+        set(colorProp, "id", "p_color"); set(colorProp, "name", "color"); set(colorProp, "InitialValue", "1");
+        list(wwDfFix.process, "properties").add(colorProp);
+
+        EObject wwStart = wwDfFix.node("StartEvent", "Start");
+        set(wwStart, "InterArrivalTime", 4.0);
+        EObject startAssign = create(wwDfFix.p, "BpsimExpression");
+        set(startAssign, "body", "this.obj.color = 1");
+        list(wwStart, "assignments").add(startAssign);
+
+        EObject wwWork = wwDfFix.node("Task", "Work");
+        set(wwWork, "TimeExpr", "[MatParams].Value(1)(2) * 1[min]");
+        set(wwWork, "OpenCondition", "[Queue_Work].QueueLength < [VecParams].Value(3)");
+
+        EObject wwXor = wwDfFix.node("ExclusiveGateway", "Route");
+        set(wwXor, "UseConditionalRouting", Boolean.TRUE);
+        EObject wwPack = wwDfFix.node("Task", "Palletize");
+        set(wwPack, "BatchMode", "PACK");
+        set(wwPack, "BatchSizeExpr", "[VecParams].Value(1)");
+        set(wwPack, "Time", 0.5);
+        EObject wwEndA = wwDfFix.node("EndEvent", "EndA");
+        EObject wwEndB = wwDfFix.node("EndEvent", "EndB");
+
+        EObject flowIn = wwDfFix.flow(wwStart, wwWork, "fIn");
+        set(flowIn, "TravelTimeExpr", "[VecParams].Value(1) * 1[s]");
+        wwDfFix.flow(wwWork, wwXor, "fWorkXor");
+        EObject fCond = wwDfFix.flow(wwXor, wwPack, "fCond");
+        EObject fExpr = create(wwDfFix.p, "FormalExpression");
+        set(fExpr, "id", "ce_1"); set(fExpr, "language", "JaamSim"); set(fExpr, "JaamSimExpression", "this.obj.color == 1");
+        set(fCond, "conditionExpression", fExpr);
+        EObject fDef = wwDfFix.flow(wwXor, wwEndB, "fDef");
+        set(wwXor, "default", fDef);
+        wwDfFix.flow(wwPack, wwEndA, "fPackEnd");
+
+        Path wwDfBpmn = work.resolve("datafiles.bpmn.xmi");
+        wwDfFix.r.setURI(Main.uri(wwDfBpmn)); wwDfFix.r.save(Collections.emptyMap());
+        Path wwDfOut = work.resolve("datafiles-out");
+        Main.main(new String[]{wwDfBpmn.toString(), wwDfOut.toString(), root.toString(), "120"});
+        String wwDfCfg = Files.readString(Path.of(wwDfOut + ".cfg"));
+        cfgReferences(wwDfCfg);
+        check(wwDfCfg.contains("Define FileToVector { VecParams }") && wwDfCfg.contains("VecParams DataFile { 'vec.txt' }"), "FileToVector emitted");
+        check(wwDfCfg.contains("Define FileToMatrix { MatParams }") && wwDfCfg.contains("MatParams DataFile { 'mat.txt' }"), "FileToMatrix emitted");
+        check(wwDfCfg.contains("Define ExpressionThreshold { Thresh_Work }") && wwDfCfg.contains("Work OperatingThresholdList { Thresh_Work }"), "OpenCondition maps to ExpressionThreshold");
+        check(wwDfCfg.contains("Init_Start AttributeAssignmentList { { 'this.obj.color = 1' } }"), "StartEvent assignments emit InitAssign Assign");
+        check(wwDfCfg.contains("Conveyor_fIn TravelTime { '[VecParams].Value(1) * 1[s]' }"), "TravelTimeExpr expression emitted");
+        check(wwDfCfg.contains("Work ServiceTime { '[MatParams].Value(1)(2) * 1[min]' }"), "TimeExpr expression emitted");
+        check(wwDfCfg.contains("Palletize NumberOfEntities { '[VecParams].Value(1)' }"), "BatchSizeExpr expression emitted");
+        check(wwDfCfg.contains("Define Branch { Route }") && wwDfCfg.contains("Route Choice { '(this.obj.color == 1) ? 1 : (2)' }"), "UseConditionalRouting emits expression Branch");
+        Path wwRtDf = work.resolve("rt-datafiles.cfg");
+        new M2T().exportToConfig(Main.resourceSet(root).getResource(Main.uri(Path.of(wwDfOut + ".jaamsim.xmi")), true), Main.uri(wwRtDf));
+        check(Files.readString(wwRtDf).equals(wwDfCfg), "Data files and *Expr round-trip CFG equality");
     }
 }

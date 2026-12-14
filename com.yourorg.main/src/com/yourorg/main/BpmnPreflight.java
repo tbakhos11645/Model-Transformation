@@ -129,6 +129,45 @@ public final class BpmnPreflight {
                     if (kind(root, "Collaboration") && !kind(root, "Choreography")) collabCount++;
                 }
                 require(collabCount <= 1, e, "At most one Collaboration is supported per Definitions", errors);
+                for (EObject df : list(e, "dataFiles")) {
+                    String dfKind = text(df, "kind");
+                    require(dfKind.equals("VECTOR") || dfKind.equals("MATRIX"), df,
+                        "BpsimDataFile kind must be VECTOR or MATRIX", errors);
+                    String fn = text(df, "fileName");
+                    require(!fn.isBlank() && !fn.matches("(?s).*[\\r\\n'{}:].*")
+                        && !fn.startsWith("/") && !fn.startsWith("\\") && !fn.contains(".."), df,
+                        "BpsimDataFile fileName must be a safe relative filename without delimiters", errors);
+                }
+                for (EObject ts : list(e, "timeSeries")) {
+                    String vl = text(ts, "valueList");
+                    require(!vl.isBlank() && !vl.matches("(?s).*[\\r\\n'].*"), ts,
+                        "BpsimTimeSeries valueList must be non-blank without quotes or newlines", errors);
+                    nonnegative(ts, "cycleTime", errors);
+                }
+                for (EObject sd : list(e, "standaloneDistributions")) {
+                    for (EObject bp : list(sd, "params")) {
+                        String pex = text(bp, "expression");
+                        if (!pex.isEmpty()) expression(pex, bp, errors);
+                    }
+                }
+                for (EObject disp : list(e, "displays")) {
+                    String dKind = text(disp, "kind");
+                    require(Set.of("GRAPH", "BAR_GAUGE", "BOOLEAN_INDICATOR", "TEXT").contains(dKind), disp,
+                        "Unsupported BpsimDisplay kind: " + dKind, errors);
+                    if (dKind.equals("GRAPH")) {
+                        List<EObject> exs = list(disp, "expressions");
+                        require(!exs.isEmpty(), disp, "GRAPH display requires at least one expression", errors);
+                        for (EObject ex : exs) expression(text(ex, "body"), ex, errors);
+                    } else if (dKind.equals("BAR_GAUGE") || dKind.equals("BOOLEAN_INDICATOR")) {
+                        expression(text(disp, "expression"), disp, errors);
+                    } else if (dKind.equals("TEXT")) {
+                        String ds = text(disp, "expression");
+                        if (!ds.isEmpty()) expression(ds, disp, errors);
+                        String fmt = text(disp, "format");
+                        require(!fmt.isEmpty(), disp, "TEXT display requires format", errors);
+                        initLiteral(fmt, disp, errors);
+                    }
+                }
             }
             if (kind(e, "FlowElement")) {
                 boolean supported = (kind(e, "StartEvent") || kind(e, "EndEvent") || kind(e, "Task")
@@ -161,9 +200,24 @@ public final class BpmnPreflight {
                 Object capObj = get(e, "Capacity");
                 int cap = capObj instanceof Number ? ((Number) capObj).intValue() : 0;
                 require(cap >= 1, e, "Resource Capacity must be a positive integer", errors);
+                String rMode = text(e, "ResourceMode");
+                require(rMode.isEmpty() || Set.of("RESOURCE", "UNIT", "POOL").contains(rMode), e,
+                    "Unsupported ResourceMode: " + rMode, errors);
+                String capExpr = text(e, "CapacityExpr");
+                if (!capExpr.isEmpty()) expression(capExpr, e, errors);
+                boolean hasDt = get(e, "downtime") instanceof EObject || !list(e, "downtimes").isEmpty();
                 if (get(e, "downtime") instanceof EObject dt) {
                     validateDowntime(dt, e, errors);
+                }
+                for (EObject dt : list(e, "downtimes")) {
+                    validateDowntime(dt, e, errors);
+                }
+                if (hasDt) {
                     require(cap <= 100, e, "Resource with downtime supports Capacity <= 100", errors);
+                }
+                if (rMode.equals("UNIT")) {
+                    require(cap == 1 && capExpr.isEmpty() && !hasDt, e,
+                        "UNIT ResourceMode requires Capacity=1, no CapacityExpr, and no downtime", errors);
                 }
             }
             if (kind(e, "Task")) {
@@ -217,6 +271,26 @@ public final class BpmnPreflight {
                     require(get(rr, "resourceAssignmentExpression") == null, rr, "ResourceAssignmentExpression is unsupported", errors);
                 }
                 if (get(e, "downtime") instanceof EObject dt) validateDowntime(dt, e, errors);
+                for (EObject dt : list(e, "downtimes")) validateDowntime(dt, e, errors);
+                String execMode = text(e, "ExecutionMode");
+                require(execMode.isEmpty() || Set.of("SERVER", "SEIZE_RELEASE", "PROCESSOR").contains(execMode), e,
+                    "Unsupported Task ExecutionMode: " + execMode, errors);
+                String timeExpr = text(e, "TimeExpr");
+                if (!timeExpr.isEmpty()) expression(timeExpr, e, errors);
+                String capExpr = text(e, "CapacityExpr");
+                if (!capExpr.isEmpty()) expression(capExpr, e, errors);
+                String batchSizeExpr = text(e, "BatchSizeExpr");
+                if (!batchSizeExpr.isEmpty()) expression(batchSizeExpr, e, errors);
+                String openCond = text(e, "OpenCondition");
+                if (!openCond.isEmpty()) expression(openCond, e, errors);
+                boolean hasAnyDt = get(e, "downtime") != null || !list(e, "downtimes").isEmpty();
+                if (execMode.equals("SERVER")) {
+                    require(list(e, "resources").isEmpty() && taskCap <= 1 && capExpr.isEmpty(), e,
+                        "SERVER ExecutionMode cannot use resources or capacity > 1", errors);
+                } else if (execMode.equals("SEIZE_RELEASE")) {
+                    require(!list(e, "resources").isEmpty() && taskCap <= 1 && capExpr.isEmpty() && !hasAnyDt, e,
+                        "SEIZE_RELEASE ExecutionMode requires resources, capacity <= 1, and no downtime", errors);
+                }
                 String batchMode = text(e, "BatchMode");
                 if (!batchMode.isEmpty()) {
                     require(!kind(e, "ReceiveTask"), e, "ReceiveTask cannot specify BatchMode", errors);
@@ -225,7 +299,8 @@ public final class BpmnPreflight {
                     Object bsObj = get(e, "BatchSize");
                     int bs = bsObj instanceof Number ? ((Number) bsObj).intValue() : 0;
                     require(bs >= 1, e, "Task BatchSize must be >= 1", errors);
-                    require(list(e, "resources").isEmpty() && taskCap <= 1 && get(e, "loopCharacteristics") == null && get(e, "downtime") == null,
+                    require(list(e, "resources").isEmpty() && taskCap <= 1 && capExpr.isEmpty()
+                        && get(e, "loopCharacteristics") == null && !hasAnyDt,
                         e, "Batching Task cannot combine resources, multi-instance capacity, or downtime", errors);
                 }
                 for (EObject ax : list(e, "assignments")) {
@@ -330,6 +405,9 @@ public final class BpmnPreflight {
                 }
             }
             if (kind(e, "StartEvent")) {
+                for (EObject ax : list(e, "assignments")) {
+                    expression(text(ax, "body"), ax, errors);
+                }
                 for (String f : List.of("FirstArrivalTime", "InterArrivalTime", "EntitiesPerArrival", "MaxNumber")) nonnegative(e, f, errors);
                 List<EObject> defs = list(e, "eventDefinitions");
                 if (kind(e.eContainer(), "SubProcess")) {
@@ -475,6 +553,8 @@ public final class BpmnPreflight {
             }
             if (kind(e, "SequenceFlow")) {
                 nonnegative(e, "TravelTime", errors);
+                String trExpr = text(e, "TravelTimeExpr");
+                if (!trExpr.isEmpty()) expression(trExpr, e, errors);
                 EObject source = (EObject) get(e, "sourceRef"), target = (EObject) get(e, "targetRef");
                 require(source != null && target != null && !source.eIsProxy() && !target.eIsProxy(), e, "Missing/unresolved source or target", errors);
                 if (present(e, "BpsimProbability"))

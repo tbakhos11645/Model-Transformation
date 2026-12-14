@@ -15,7 +15,7 @@ import static com.your.m2t.CfgHelpers.*
 class M2T {
   val nameMap = new LinkedHashMap<EObject, String>
   val usedNames = new LinkedHashSet<String>
-  val types = #["SimEntity", "EntityContainer", "Resource", "ResourcePool", "ResourceUnit", "DowntimeEntity", "SignalThreshold", "ExpressionThreshold", "ExpressionStatistics", "ExpressionLogger", "Group", "Text", "SubModel", "SubModelStart", "SubModelEnd", "EntityGenerator", "EntityConveyor", "EntityDelay", "Branch", "Duplicate", "Combine", "Assemble", "Pack", "Unpack", "AddTo", "RemoveFrom", "Queue", "Server", "EntityProcessor", "Seize", "Release", "Assign", "Statistics", "EntityLogger", "EntitySignal", "EntityGate", "EntitySink"]
+  val types = #["FileToVector", "FileToMatrix", "TimeSeries", "TimeSeriesThreshold", "SimEntity", "EntityContainer", "Resource", "ResourcePool", "ResourceUnit", "DowntimeEntity", "SignalThreshold", "ExpressionThreshold", "ExpressionStatistics", "ExpressionLogger", "Group", "Text", "Graph", "BarGauge", "BooleanIndicator", "SubModel", "SubModelStart", "SubModelEnd", "EntityGenerator", "EntityConveyor", "EntityDelay", "Branch", "Duplicate", "Combine", "Assemble", "Pack", "Unpack", "AddTo", "RemoveFrom", "Queue", "Server", "EntityProcessor", "Seize", "Release", "Assign", "Statistics", "EntityLogger", "EntitySignal", "EntityGate", "EntitySink"]
 
   def void exportToConfig(Resource model, URI outputUri) {
     nameMap.clear
@@ -24,8 +24,8 @@ class M2T {
     usedNames.addAll(types)
     usedNames.addAll(#["Entity", "DisplayEntity", "ColladaModel", "OverlayClock", "OverlayText", "View",
       "EntityLabel", "ShapeModel",
-      "ExpressionEntity", "TimeSeries", "UniformDistribution", "TriangularDistribution", "NormalDistribution",
-      "ExponentialDistribution", "ErlangDistribution", "GammaDistribution", "BetaDistribution",
+      "ExpressionEntity", "UniformDistribution", "TriangularDistribution", "NormalDistribution",
+      "ExponentialDistribution", "NonStatExponentialDist", "ErlangDistribution", "GammaDistribution", "BetaDistribution",
       "WeibullDistribution", "LogNormalDistribution", "LogLogisticDistribution", "DiscreteDistribution",
       "ContinuousDistribution"])
     val all = model.allContents.toIterable.toList
@@ -44,7 +44,7 @@ class M2T {
     val distributions = all.filter[eClass.name == "Distribution"].toList
     for (d : distributions) nameMap.put(d, GuiEmitter.uniqueName("", sanitizeName(d), usedNames))
 
-    ModelValidator.validateDistributions(entities, distributions)
+    ModelValidator.validateDistributions(entities, distributions, nameMap)
     for (e : entities) ModelValidator.validateEntity(e, nameMap)
 
     val plan = LayoutEngine.compute(entities, nameMap)
@@ -85,15 +85,32 @@ class M2T {
     val name = nameMap.get(e)
     text.append("\n# " + e.eClass.name + "\n")
     switch e.eClass.name {
+      case "FileToVector",
+      case "FileToMatrix": {
+        line(text, name, "DataFile", quote(value(e, "fileName").toString.trim))
+      }
+      case "TimeSeries": {
+        line(text, name, "UnitType", unitKeyword(value(e, "unitType")))
+        line(text, name, "Value", value(e, "valueList").toString.trim)
+        if (number(e, "cycleTime") > 0) duration(text, e, "cycleTime", "CycleTime", name)
+      }
+      case "TimeSeriesThreshold": {
+        // UnitType must precede TimeSeries and MinOpenLimit in JaamSim CFG.
+        line(text, name, "UnitType", unitKeyword(value(e, "unitType")))
+        reference(text, e, "timeSeriesRef", "TimeSeries", nameMap)
+        line(text, name, "MinOpenLimit", coordinate(e, "minOpenLimit"))
+      }
       case "Resource": {
-        line(text, name, "Capacity", value(e, "capacity"))
+        line(text, name, "Capacity", intOrExpr(e, "capacityExpr", "capacity"))
       }
       case "ResourceUnit": {
-        reference(text, e, "resourcePool", "ResourcePool", nameMap)
+        if (value(e, "resourcePool") !== null) reference(text, e, "resourcePool", "ResourcePool", nameMap)
         emitRefList(text, e, "immediateMaintenanceList", "ImmediateMaintenanceList", nameMap)
         emitRefList(text, e, "forcedMaintenanceList", "ForcedMaintenanceList", nameMap)
       }
       case "DowntimeEntity": {
+        if (value(e, "intervalWorkingEntity") !== null)
+          reference(text, e, "intervalWorkingEntity", "IntervalWorkingEntity", nameMap)
         if (value(e, "firstDowntimeDistribution") !== null || number(e, "firstDowntime") > 0)
           timeOrDist(text, e, "firstDowntime", "firstDowntimeDistribution", "FirstDowntime", name, nameMap)
         timeOrDist(text, e, "interval", "intervalDistribution", "Interval", name, nameMap)
@@ -124,24 +141,25 @@ class M2T {
       }
       case "EntityConveyor": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
-        timeOrDist(text, e, "travelTime", "travelTimeDistribution", "TravelTime", name, nameMap)
+        exprOrTimeOrDist(text, e, "travelTimeExpr", "travelTime", "travelTimeDistribution", "TravelTime", name, nameMap)
       }
       case "EntityDelay": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
-        timeOrDist(text, e, "duration", "durationDistribution", "Duration", name, nameMap)
+        exprOrTimeOrDist(text, e, "durationExpr", "duration", "durationDistribution", "Duration", name, nameMap)
       }
       case "Server": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
         reference(text, e, "waitQueue", "WaitQueue", nameMap)
-        timeOrDist(text, e, "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        exprOrTimeOrDist(text, e, "serviceTimeExpr", "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
         emitRefList(text, e, "immediateMaintenanceList", "ImmediateMaintenanceList", nameMap)
         emitRefList(text, e, "forcedMaintenanceList", "ForcedMaintenanceList", nameMap)
+        emitRefList(text, e, "operatingThresholdList", "OperatingThresholdList", nameMap)
       }
       case "EntityProcessor": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
         reference(text, e, "waitQueue", "WaitQueue", nameMap)
-        line(text, name, "Capacity", value(e, "capacity"))
-        timeOrDist(text, e, "duration", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        line(text, name, "Capacity", intOrExpr(e, "capacityExpr", "capacity"))
+        exprOrTimeOrDist(text, e, "serviceTimeExpr", "duration", "serviceTimeDistribution", "ServiceTime", name, nameMap)
         val resList = value(e, "resourceList") as List<?>
         if (resList !== null && !resList.empty) {
           emitRefList(text, e, "resourceList", "ResourceList", nameMap)
@@ -149,12 +167,14 @@ class M2T {
         }
         emitRefList(text, e, "immediateMaintenanceList", "ImmediateMaintenanceList", nameMap)
         emitRefList(text, e, "forcedMaintenanceList", "ForcedMaintenanceList", nameMap)
+        emitRefList(text, e, "operatingThresholdList", "OperatingThresholdList", nameMap)
       }
       case "Seize": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
         reference(text, e, "waitQueue", "WaitQueue", nameMap)
         emitRefList(text, e, "resourceList", "ResourceList", nameMap)
         line(text, name, "NumberOfUnits", value(e, "numberOfUnits"))
+        emitRefList(text, e, "operatingThresholdList", "OperatingThresholdList", nameMap)
       }
       case "Release": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
@@ -205,13 +225,15 @@ class M2T {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
         reference(text, e, "waitQueue", "WaitQueue", nameMap)
         reference(text, e, "prototypeContainer", "PrototypeEntityContainer", nameMap)
-        line(text, name, "NumberOfEntities", value(e, "numberToPack"))
-        timeOrDist(text, e, "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        line(text, name, "NumberOfEntities", intOrExpr(e, "numberToPackExpr", "numberToPack"))
+        exprOrTimeOrDist(text, e, "serviceTimeExpr", "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        emitRefList(text, e, "operatingThresholdList", "OperatingThresholdList", nameMap)
       }
       case "Unpack": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
         reference(text, e, "waitQueue", "WaitQueue", nameMap)
-        timeOrDist(text, e, "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        exprOrTimeOrDist(text, e, "serviceTimeExpr", "serviceTime", "serviceTimeDistribution", "ServiceTime", name, nameMap)
+        emitRefList(text, e, "operatingThresholdList", "OperatingThresholdList", nameMap)
       }
       case "AddTo": {
         reference(text, e, "nextComponent", "NextComponent", nameMap)
@@ -252,8 +274,26 @@ class M2T {
         emitRefList(text, e, "members", "List", nameMap)
       }
       case "Text": {
+        val ds = value(e, "dataSource")
+        if (ds instanceof String && !(ds as String).trim.empty) line(text, name, "DataSource", quote((ds as String).trim))
         line(text, name, "Format", quote(value(e, "text").toString.trim))
         if (number(e, "textHeight") > 0) line(text, name, "TextHeight", coordinate(e, "textHeight") + " m")
+      }
+      case "Graph": {
+        val title = value(e, "graphTitle")
+        if (title instanceof String && !(title as String).trim.empty) line(text, name, "Title", quote((title as String).trim))
+        val ds = exprBodies(e, "dataSources")
+        line(text, name, "DataSource", ds.map["{ " + quote(it) + " }"].join(" "))
+      }
+      case "BarGauge": {
+        line(text, name, "DataSource", quote(value(e, "expression").toString.trim))
+      }
+      case "BooleanIndicator": {
+        line(text, name, "DataSource", quote(value(e, "expression").toString.trim))
+        val tc = value(e, "trueColour")
+        if (tc instanceof String && !(tc as String).trim.empty) line(text, name, "TrueColour", (tc as String).trim)
+        val fc = value(e, "falseColour")
+        if (fc instanceof String && !(fc as String).trim.empty) line(text, name, "FalseColour", (fc as String).trim)
       }
       case "Queue": {
         val prio = value(e, "priority")
